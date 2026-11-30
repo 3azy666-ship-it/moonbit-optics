@@ -1,0 +1,46 @@
+VERS 261130
+MODE SEQ
+NAME Fraunhofer Achromatic Doublet 100mm f/5 (N-BK7 + N-F2)
+NOTE 0 Exact zero axial color and zero 3rd-order spherical aberration achromat
+UNIT MM X W X CM MR CPMM
+ENPD 20.0
+WAVM 1 0.4861327 1.0
+WAVM 2 0.5875618 2.0
+WAVM 3 0.6562725 1.0
+PWAV 2
+FTYP 0
+XFLN 0.0 0.0 0.0
+YFLN 0.0 1.5 3.0
+SURF 0
+  TYPE STANDARD
+  COMM Object at Infinity
+  CURV 0.0
+  DISZ INFINITY
+  DIAM 0.0
+SURF 1
+  TYPE STANDARD
+  COMM Crown Front (Stop)
+  STOP
+  CURV 0.0096963307
+  DISZ 4.5
+  GLAS N-BK7
+  DIAM 11.5
+SURF 2
+  TYPE STANDARD
+  COMM Cemented Interface
+  CURV -0.0356444732
+  DISZ 2.5
+  GLAS N-F2
+  DIAM 11.5
+SURF 3
+  TYPE STANDARD
+  COMM Flint Rear
+  CURV -0.0141336996
+  DISZ 98.299546
+  DIAM 11.5
+SURF 4
+  TYPE STANDARD
+  COMM Image Plane
+  CURV 0.0
+  DISZ 0.0
+  DIAM 8.0

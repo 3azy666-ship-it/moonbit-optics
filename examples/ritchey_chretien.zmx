@@ -1,0 +1,40 @@
+VERS 261130
+MODE SEQ
+NAME Ritchey-Chretien 1000mm f/8 Hyperbolic Cassegrain Telescope
+NOTE 0 Exact aplanatic two-mirror telescope (S1=0 and S2=0)
+UNIT MM X W X CM MR CPMM
+ENPD 125.0
+WAVM 1 0.5875618 1.0
+PWAV 1
+FTYP 0
+XFLN 0.0 0.0 0.0
+YFLN 0.0 0.25 0.5
+SURF 0
+  TYPE STANDARD
+  COMM Star Field at Infinity
+  CURV 0.0
+  DISZ INFINITY
+  DIAM 0.0
+SURF 1
+  TYPE STANDARD
+  COMM Primary Hyperbolic Mirror (Stop)
+  STOP
+  CURV -0.0015625000
+  DISZ -223.0303030303
+  GLAS MIRROR
+  CONI -1.08904347826087
+  DIAM 65.0
+SURF 2
+  TYPE STANDARD
+  COMM Secondary Hyperbolic Mirror
+  CURV -0.0035062500
+  DISZ 303.0303030303
+  GLAS MIRROR
+  CONI -4.70268763440860
+  DIAM 26.0
+SURF 3
+  TYPE STANDARD
+  COMM Cassegrain Focal Plane
+  CURV 0.0
+  DISZ 0.0
+  DIAM 12.0

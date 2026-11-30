@@ -1,0 +1,46 @@
+VERS 261130
+MODE SEQ
+NAME Aberrated Starting Doublet 100mm f/4 (DLS Optimization Demo)
+NOTE 0 Deliberately unoptimized starting doublet for Levenberg-Marquardt DLS demo
+UNIT MM X W X CM MR CPMM
+ENPD 25.0
+WAVM 1 0.4861327 1.0
+WAVM 2 0.5875618 2.0
+WAVM 3 0.6562725 1.0
+PWAV 2
+FTYP 0
+XFLN 0.0 0.0
+YFLN 0.0 1.5
+SURF 0
+  TYPE STANDARD
+  COMM Object at Infinity
+  CURV 0.0
+  DISZ INFINITY
+  DIAM 0.0
+SURF 1
+  TYPE STANDARD
+  COMM Crown Front (Stop)
+  STOP
+  CURV 0.015
+  DISZ 5.0
+  GLAS N-BK7
+  DIAM 14.0
+SURF 2
+  TYPE STANDARD
+  COMM Cemented Interface
+  CURV -0.025
+  DISZ 2.8
+  GLAS N-F2
+  DIAM 14.0
+SURF 3
+  TYPE STANDARD
+  COMM Flint Rear
+  CURV -0.005
+  DISZ 95.0
+  DIAM 14.0
+SURF 4
+  TYPE STANDARD
+  COMM Image Plane
+  CURV 0.0
+  DISZ 0.0
+  DIAM 8.0

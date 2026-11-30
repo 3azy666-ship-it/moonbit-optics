@@ -1,0 +1,40 @@
+VERS 261130
+MODE SEQ
+NAME Even-Asphere Laser Collimator 25mm f/2 (Fused Silica, 632.8nm)
+NOTE 0 Diffraction-limited HeNe singlet using A4/A6/A8 even polynomial asphere
+UNIT MM X W X CM MR CPMM
+ENPD 12.5
+WAVM 1 0.6328 1.0
+PWAV 1
+FTYP 0
+XFLN 0.0 0.0
+YFLN 0.0 0.5
+SURF 0
+  TYPE STANDARD
+  COMM Collimated Laser Input
+  CURV 0.0
+  DISZ INFINITY
+  DIAM 0.0
+SURF 1
+  TYPE EVENASPH
+  COMM Front Even-Asphere (Stop)
+  STOP
+  CURV 0.0875239184
+  DISZ 4.0
+  GLAS FUSED-SILICA
+  PARM 2 -4.826868483269e-05
+  PARM 3 -2.245673701941e-07
+  PARM 4 -2.737224921503e-09
+  DIAM 7.0
+SURF 2
+  TYPE STANDARD
+  COMM Plano Rear Surface
+  CURV 0.0
+  DISZ 22.254667
+  DIAM 7.0
+SURF 3
+  TYPE STANDARD
+  COMM Focal Plane
+  CURV 0.0
+  DISZ 0.0
+  DIAM 2.0

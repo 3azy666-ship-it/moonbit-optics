@@ -1,0 +1,5 @@
+import {
+  "lenscraft/optics",
+}
+
+pkgtype(kind: "executable")
