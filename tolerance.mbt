@@ -371,3 +371,159 @@ pub fn LensSystem::run_tolerance_analysis(
     sensitivities: sens,
   })
 }
+
+///|
+/// Deterministic SplitMix64 PRNG state (bit-identical across JS, Wasm-GC, and Native).
+priv struct SplitMix64 {
+  mut state : UInt64
+}
+
+///|
+fn SplitMix64::next_u64(self : SplitMix64) -> UInt64 {
+  self.state = self.state + 0x9E3779B97F4A7C15UL
+  let mut z = self.state
+  z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9UL
+  z = (z ^ (z >> 27)) * 0x94D049BB133111EBUL
+  z ^ (z >> 31)
+}
+
+///|
+/// Uniform double in `(0, 1)`.
+fn SplitMix64::next_unit(self : SplitMix64) -> Double {
+  let u = self.next_u64() >> 11
+  let v = u.to_double() * (1.0 / 9007199254740992.0) // 2^-53
+  if v < 1.0e-15 {
+    1.0e-15
+  } else if v > 1.0 - 1.0e-15 {
+    1.0 - 1.0e-15
+  } else {
+    v
+  }
+}
+
+///|
+/// Truncated standard normal sample `N(0, 1)` clamped to `[-2.5, +2.5]` (Box-Muller),
+/// representing realistic +/-2-sigma manufacturing tolerance bounds (divided by 2.0 => sigma = tol/2).
+fn SplitMix64::next_tol_factor(self : SplitMix64) -> Double {
+  let u1 = self.next_unit()
+  let u2 = self.next_unit()
+  let z = (-2.0 * @math.ln(u1)).sqrt() * @math.cos(2.0 * @math.PI * u2)
+  let clamped = if z > 2.5 { 2.5 } else if z < -2.5 { -2.5 } else { z }
+  clamped * 0.5 // 2-sigma = +/- 1.0 * spec
+}
+
+///|
+/// Run a deterministic seeded Monte Carlo manufacturing tolerance simulation perturbing
+/// all optical surface radii, thicknesses, refractive indices, decenters, and tilts
+/// simultaneously across `trials` random builds.
+pub fn LensSystem::run_monte_carlo_tolerance(
+  self : LensSystem,
+  spec : ToleranceSpec,
+  trials~ : Int32 = 40,
+  seed~ : UInt64 = 20261130UL,
+  spec_limit_rms_mm? : Double,
+) -> Result[MonteCarloToleranceReport, OpticsError] {
+  let n_trials = if trials < 5 { 5 } else { trials }
+  let (nom_rms, _) = match
+    eval_tolerance_metric(self, spec.use_back_focus_compensator) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let limit = match spec_limit_rms_mm {
+    Some(v) => v
+    None => if nom_rms > 0.005 { nom_rms * 1.5 } else { nom_rms + 0.01 }
+  }
+  let n_surf = self.surfaces.length()
+  let last_opt = n_surf - 2
+  let rng : SplitMix64 = { state: seed, }
+  let results : Array[Double] = []
+  let mut passed_count : Int32 = 0
+  let mut sum_rms = 0.0
+
+  for _ in 0..<n_trials {
+    let surfs = self.surfaces.copy()
+    for i in 1..<=last_opt {
+      let mut s = surfs[i]
+      if spec.radius_pct > 0.0 && s.curvature.abs() > 1.0e-12 {
+        let frac = spec.radius_pct / 100.0 * rng.next_tol_factor()
+        s = { ..s, curvature: s.curvature / (1.0 + frac), }
+      }
+      if spec.thickness_mm > 0.0 &&
+        (i < last_opt || !spec.use_back_focus_compensator) &&
+        s.thickness.abs() > 1.0e-9 {
+        let dt = spec.thickness_mm * rng.next_tol_factor()
+        s = { ..s, thickness: s.thickness + dt, }
+      }
+      let is_glass = match s.glass {
+        Air | Mirror => false
+        _ => true
+      }
+      if spec.index_delta > 0.0 && is_glass {
+        let dn = spec.index_delta * rng.next_tol_factor()
+        match perturb_glass_index(s.glass, dn) {
+          Ok(g2) => s = { ..s, glass: g2, }
+          Err(_) => ()
+        }
+      }
+      if spec.decenter_mm > 0.0 && s.curvature.abs() > 1.0e-12 {
+        s = {
+          ..s,
+          decenter_x: s.decenter_x + spec.decenter_mm * rng.next_tol_factor(),
+          decenter_y: s.decenter_y + spec.decenter_mm * rng.next_tol_factor(),
+        }
+      }
+      if spec.tilt_deg > 0.0 &&
+        (s.curvature.abs() > 1.0e-12 || is_glass || s.glass == Mirror) {
+        s = {
+          ..s,
+          tilt_x_deg: s.tilt_x_deg + spec.tilt_deg * rng.next_tol_factor(),
+          tilt_y_deg: s.tilt_y_deg + spec.tilt_deg * rng.next_tol_factor(),
+        }
+      }
+      surfs[i] = s
+    }
+    let trial_sys : LensSystem = { ..self, surfaces: surfs, }
+    let r_val = match
+      eval_tolerance_metric(trial_sys, spec.use_back_focus_compensator) {
+      Ok((r, _)) => r
+      Err(_) => limit * 2.0
+    }
+    results.push(r_val)
+    sum_rms += r_val
+    if r_val <= limit {
+      passed_count += 1
+    }
+  }
+
+  // Insertion sort ascending for exact percentiles
+  for i in 1..<results.length() {
+    let key = results[i]
+    let mut j = i - 1
+    while j >= 0 && results[j] > key {
+      results[j + 1] = results[j]
+      j -= 1
+    }
+    results[j + 1] = key
+  }
+
+  let pct_at = fn(p : Double) -> Double {
+    let idx_f = p * (results.length() - 1).to_double()
+    let lo = idx_f.floor().to_int()
+    let hi = if lo + 1 < results.length() { lo + 1 } else { lo }
+    let frac = idx_f - lo.to_double()
+    results[lo] + frac * (results[hi] - results[lo])
+  }
+
+  Ok({
+    trials: n_trials,
+    seed,
+    nominal_rms_mm: nom_rms,
+    mean_rms_mm: sum_rms / n_trials.to_double(),
+    median_rms_mm: pct_at(0.50),
+    p90_rms_mm: pct_at(0.90),
+    p98_rms_mm: pct_at(0.98),
+    max_rms_mm: results[results.length() - 1],
+    spec_limit_rms_mm: limit,
+    pass_yield_pct: 100.0 * passed_count.to_double() / n_trials.to_double(),
+  })
+}

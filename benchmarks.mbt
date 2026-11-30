@@ -367,13 +367,89 @@ pub fn benchmark_zmx(name : String) -> Result[String, OpticsError] {
         #|  DIAM 8.0
       Ok(zmx)
     }
+    "finite_relay" => {
+      let zmx =
+        #|VERS 261130
+        #|MODE SEQ
+        #|NAME Symmetrical 1:1 Finite-Conjugate Achromatic Relay (m=-1.0)
+        #|NOTE 0 Back-to-back symmetrical Fraunhofer doublets around central stop (S2=0, S5=0, CT=0)
+        #|UNIT MM X W X CM MR CPMM
+        #|ENPD 16.0
+        #|WAVM 1 0.4861327 1.0
+        #|WAVM 2 0.5875618 2.0
+        #|WAVM 3 0.6562725 1.0
+        #|PWAV 2
+        #|FTYP 1
+        #|XFLN 0.0 0.0 0.0
+        #|YFLN 0.0 2.5 5.0
+        #|SURF 0
+        #|  TYPE STANDARD
+        #|  COMM Finite Object Plane
+        #|  CURV 0.0
+        #|  DISZ 98.299546
+        #|  DIAM 6.0
+        #|SURF 1
+        #|  TYPE STANDARD
+        #|  COMM Front Flint Front
+        #|  CURV 0.0141336996
+        #|  DISZ 2.5
+        #|  GLAS N-F2
+        #|  DIAM 12.0
+        #|SURF 2
+        #|  TYPE STANDARD
+        #|  COMM Front Cemented Interface
+        #|  CURV 0.0356444732
+        #|  DISZ 4.5
+        #|  GLAS N-BK7
+        #|  DIAM 12.0
+        #|SURF 3
+        #|  TYPE STANDARD
+        #|  COMM Front Crown Rear
+        #|  CURV -0.0096963307
+        #|  DISZ 5.0
+        #|  DIAM 12.0
+        #|SURF 4
+        #|  TYPE STANDARD
+        #|  COMM Central Aperture Stop
+        #|  STOP
+        #|  CURV 0.0
+        #|  DISZ 5.0
+        #|  DIAM 9.0
+        #|SURF 5
+        #|  TYPE STANDARD
+        #|  COMM Rear Crown Front
+        #|  CURV 0.0096963307
+        #|  DISZ 4.5
+        #|  GLAS N-BK7
+        #|  DIAM 12.0
+        #|SURF 6
+        #|  TYPE STANDARD
+        #|  COMM Rear Cemented Interface
+        #|  CURV -0.0356444732
+        #|  DISZ 2.5
+        #|  GLAS N-F2
+        #|  DIAM 12.0
+        #|SURF 7
+        #|  TYPE STANDARD
+        #|  COMM Rear Flint Rear
+        #|  CURV -0.0141336996
+        #|  DISZ 98.299546
+        #|  DIAM 12.0
+        #|SURF 8
+        #|  TYPE STANDARD
+        #|  COMM 1:1 Image Plane
+        #|  CURV 0.0
+        #|  DISZ 0.0
+        #|  DIAM 6.0
+      Ok(zmx)
+    }
     _ =>
       Err(
         ValidationError(
           0,
           "unknown benchmark '" +
           name +
-          "' (available: fraunhofer_doublet, cooke_triplet, double_gauss, ritchey_chretien, aspheric_singlet, aberrated_doublet)",
+          "' (available: fraunhofer_doublet, cooke_triplet, double_gauss, ritchey_chretien, aspheric_singlet, aberrated_doublet, finite_relay)",
         ),
       )
   }
@@ -384,7 +460,7 @@ pub fn benchmark_zmx(name : String) -> Result[String, OpticsError] {
 pub fn benchmark_names() -> Array[String] {
   [
     "fraunhofer_doublet", "cooke_triplet", "double_gauss", "ritchey_chretien", "aspheric_singlet",
-    "aberrated_doublet",
+    "aberrated_doublet", "finite_relay",
   ]
 }
 
