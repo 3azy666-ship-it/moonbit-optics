@@ -68,6 +68,7 @@ def parse_zmx_py(path: Path) -> dict[str, Any]:
     epd = 10.0
     wavs: dict[int, float] = {}
     pwav = 1
+    ftyp = 0
     xfln: list[float] = []
     yfln: list[float] = []
     surfs: list[dict[str, Any]] = []
@@ -84,6 +85,8 @@ def parse_zmx_py(path: Path) -> dict[str, Any]:
             wavs[int(toks[1])] = float(toks[2])
         elif kw == "PWAV":
             pwav = int(toks[1])
+        elif kw == "FTYP":
+            ftyp = int(toks[1])
         elif kw == "XFLN":
             xfln = [float(x) for x in toks[1:]]
         elif kw == "YFLN":
@@ -140,6 +143,7 @@ def parse_zmx_py(path: Path) -> dict[str, Any]:
         "epd": epd,
         "wavs": ordered_wavs,
         "lam_p": lam_p,
+        "ftyp": ftyp,
         "fields": fields,
         "surfs": surfs,
         "stop_idx": stop_idx,
@@ -207,12 +211,24 @@ def oracle_paraxial_and_seidel(sys: dict[str, Any]) -> dict[str, Any]:
         return y, ub, ua
 
     enp_r = 0.5 * sys["epd"]
-    my, mub, mua = trace_parax(enp_r, 0.0)
-    max_ang = max((math.hypot(fx, fy) for fx, fy in sys["fields"]), default=0.0)
-    if max_ang < 1e-6:
-        max_ang = 1.0
-    ub_bar = math.tan(math.radians(max_ang))
-    cy, cub, cua = trace_parax(-enp_z * ub_bar, ub_bar)
+    is_inf = surfs[0]["disz"] >= 1e9
+    if is_inf:
+        my, mub, mua = trace_parax(enp_r, 0.0)
+    else:
+        d0 = surfs[0]["disz"]
+        u0 = enp_r / (d0 + enp_z)
+        my, mub, mua = trace_parax(d0 * u0, u0)
+
+    max_f = max((math.hypot(fx, fy) for fx, fy in sys["fields"]), default=0.0)
+    if max_f < 1e-6:
+        max_f = 1.0
+    if is_inf or sys["ftyp"] == 0:
+        ub_bar = math.tan(math.radians(max_f))
+        cy, cub, cua = trace_parax(-enp_z * ub_bar, ub_bar)
+    else:
+        d0 = surfs[0]["disz"]
+        ub_bar = -max_f / (d0 + enp_z)
+        cy, cub, cua = trace_parax(max_f + d0 * ub_bar, ub_bar)
     H = signed_n[0] * (cy[1] * mub[1] - my[1] * cub[1])
 
     pos_f = [1.0 if s["glass"] in ("AIR", "MIRROR") else glass_n(s["glass"], LAMBDA_F) for s in surfs]
@@ -340,13 +356,19 @@ def oracle_trace_3d(sys: dict[str, Any], parax: dict[str, Any], field_idx: int, 
         return p, d, opl
 
     fx, fy = sys["fields"][field_idx]
-    d_in = np.array([math.tan(math.radians(fx)), math.tan(math.radians(fy)), 1.0])
-    d_in /= np.linalg.norm(d_in)
     enp_r = 0.5 * sys["epd"]
     xe, ye = px * enp_r, py * enp_r
     c_enp = np.array([0.0, 0.0, parax["enp_z"]])
 
     def launch(x_e: float, y_e: float):
+        if sys["ftyp"] == 1:
+            d0 = surfs[0]["disz"]
+            origin = np.array([fx, fy, -d0])
+            target = np.array([x_e, y_e, parax["enp_z"]])
+            d_vec = target - origin
+            return origin, d_vec / np.linalg.norm(d_vec)
+        d_in = np.array([math.tan(math.radians(fx)), math.tan(math.radians(fy)), 1.0])
+        d_in /= np.linalg.norm(d_in)
         p_e = np.array([x_e, y_e, parax["enp_z"]])
         return p_e - np.dot(p_e - c_enp, d_in) * d_in, d_in
 
@@ -503,6 +525,22 @@ def main() -> int:
         # Bad file -> exit 2
         p4 = subprocess.run([node, cli, "analyze", str(ROOT / "examples" / "nonexistent.zmx")], capture_output=True, text=True)
         assert p4.returncode == 2
+        # Stdin streaming + UTF-8 BOM handling -> exit 0
+        bom_payload = b"\xef\xbb\xbf" + (ROOT / "examples" / "finite_relay.zmx").read_bytes()
+        p_stdin = subprocess.run([node, cli, "analyze", "--stdin", "-"], input=bom_payload, capture_output=True)
+        assert p_stdin.returncode == 0 and json.loads(p_stdin.stdout.decode("utf-8"))["schema"] == "moonbit.optics.v1"
+        # Invalid UTF-8 bytes -> exit 2
+        p_badutf = subprocess.run([node, cli, "analyze", "--stdin", "-"], input=b"\xff\xfeinvalid", capture_output=True)
+        assert p_badutf.returncode == 2
+        # Advanced CLI subcommands (lsa, field-curves, encircled-energy, transmission, through-focus, mc-tolerance)
+        assert subprocess.run([node, cli, "lsa", str(ROOT / "examples" / "fraunhofer_doublet.zmx")], capture_output=True).returncode == 0
+        assert subprocess.run([node, cli, "field-curves", str(ROOT / "examples" / "cooke_triplet.zmx")], capture_output=True).returncode == 0
+        assert subprocess.run([node, cli, "encircled-energy", str(ROOT / "examples" / "aspheric_singlet.zmx"), "0"], capture_output=True).returncode == 0
+        p_tx = subprocess.run([node, cli, "transmission", str(ROOT / "examples" / "cooke_triplet.zmx"), "--mgf2"], capture_output=True, text=True)
+        assert p_tx.returncode == 0 and json.loads(p_tx.stdout)["relative_illumination"]["on_axis_transmittance"] > 0.90
+        assert subprocess.run([node, cli, "through-focus", str(ROOT / "examples" / "aspheric_singlet.zmx"), "50", "0.04"], capture_output=True).returncode == 0
+        p_mc = subprocess.run([node, cli, "mc-tolerance", str(ROOT / "examples" / "fraunhofer_doublet.zmx"), "--precision", "10"], capture_output=True, text=True)
+        assert p_mc.returncode == 0 and json.loads(p_mc.stdout)["monte_carlo"]["trials"] == 10
         # Layout SVG + Report HTML write
         with tempfile.TemporaryDirectory() as td:
             svg_out = Path(td) / "layout.svg"
@@ -511,7 +549,7 @@ def main() -> int:
             assert svg_out.read_text(encoding="utf-8").startswith("<svg ")
             assert subprocess.run([node, cli, "report", str(ROOT / "examples" / "ritchey_chretien.zmx"), str(html_out)]).returncode == 0
             assert html_out.read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
-        print("[PASS] Node CLI integration tests (analyze, tolerance, diff, layout, report, exit codes 0/2/3)")
+        print("[PASS] Node CLI integration tests (all 13 subcommands, --stdin+BOM, bad UTF-8, exit codes 0/2/3)")
 
     print("ALL VERIFICATION CHECKS PASSED.")
     return 0

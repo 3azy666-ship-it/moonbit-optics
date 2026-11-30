@@ -168,14 +168,24 @@ test "optimizer rejects empty variable list and object or image surface indices"
 }
 
 ///|
-test "all 18 built-in catalog glasses evaluate finite indices and positive Abbe numbers" {
+test "all 25 built-in catalog optical materials evaluate valid indices in their transmission bands" {
   let catalog = @optics.catalog_glasses()
-  assert_eq(catalog.length(), 18)
+  assert_eq(catalog.length(), 25)
   for entry in catalog {
     let g = @optics.Catalog(entry.name)
-    let nd = @optics.refractive_index(g, @optics.lambda_d_um).unwrap()
-    let vd = @optics.abbe_number_vd(g).unwrap()
-    assert_true(nd > 1.3 && nd < 3.0)
-    assert_true(vd > 5.0 && vd < 110.0)
+    // Pick a wavelength inside [min_um, max_um] (visible d-line for optical glasses, 4.0 um for IR)
+    let lam = if entry.min_um <= @optics.lambda_d_um &&
+      @optics.lambda_d_um <= entry.max_um {
+      @optics.lambda_d_um
+    } else {
+      4.0
+    }
+    let n = @optics.refractive_index(g, lam).unwrap()
+    assert_true(n > 1.3 && n < 4.5)
+    if entry.min_um <= @optics.lambda_f_um &&
+      @optics.lambda_c_um <= entry.max_um {
+      let vd = @optics.abbe_number_vd(g).unwrap()
+      assert_true(vd > 5.0 && vd < 120.0)
+    }
   }
 }
