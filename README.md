@@ -1,4 +1,4 @@
-# MoonBit Optics (`lenscraft/optics`)
+# MoonBit Optics (`3azy666-ship-it/optics`)
 
 **Pure MoonBit sequential 3D optical ray-tracing, Seidel aberration, Noll Zernike wavefront, 2D FFT diffraction MTF, Fresnel transmission, Damped Least Squares lens optimization, and manufacturing tolerance engine with independent physical conservation certificates.**
 
@@ -32,7 +32,7 @@
 ## Installation & Quick Start
 
 ```bash
-moon add lenscraft/optics
+moon add 3azy666-ship-it/optics
 ```
 
 Or build and verify locally from source:

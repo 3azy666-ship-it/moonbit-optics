@@ -3,7 +3,7 @@ supported_targets = "js"
 pkgtype(kind: "foreign_library")
 
 import {
-  "lenscraft/optics",
+  "3azy666-ship-it/optics",
 }
 
 options(

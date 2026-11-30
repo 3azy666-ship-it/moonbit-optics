@@ -1,6 +1,6 @@
 # References, Optical Data Sources & Clean-Room Attribution
 
-All source code in `moonbit-optics` (`lenscraft/optics`) is an original, clean-room MoonBit implementation licensed under the **Apache-2.0** license with zero third-party runtime dependencies (only `moonbitlang/core`). No source code was copied or linked from Zemax OpticStudio, CODE V, OSLO, RayOptics, or any other optical design program.
+All source code in `moonbit-optics` (`3azy666-ship-it/optics`) is an original, clean-room MoonBit implementation licensed under the **Apache-2.0** license with zero third-party runtime dependencies (only `moonbitlang/core`). No source code was copied or linked from Zemax OpticStudio, CODE V, OSLO, RayOptics, or any other optical design program.
 
 ## Optical Physics & Numerical Algorithms
 

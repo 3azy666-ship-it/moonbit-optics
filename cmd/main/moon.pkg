@@ -1,5 +1,5 @@
 import {
-  "lenscraft/optics",
+  "3azy666-ship-it/optics",
 }
 
 pkgtype(kind: "executable")

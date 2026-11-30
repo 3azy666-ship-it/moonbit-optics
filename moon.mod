@@ -1,10 +1,10 @@
-name = "lenscraft/optics"
+name = "3azy666-ship-it/optics"
 
 version = "0.1.0"
 
 readme = "README.md"
 
-repository = "https://github.com/lenscraft/moonbit-optics"
+repository = "https://github.com/3azy666-ship-it/moonbit-optics"
 
 license = "Apache-2.0"
 

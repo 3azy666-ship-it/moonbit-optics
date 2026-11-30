@@ -2,7 +2,7 @@
 
 ## 1. 项目名称
 
-MoonBit Optics：Zemax `.zmx` 兼容三维序列光线追迹、Seidel/Zernike/MTF 分析与 DLS 镜头优化库（模块名 `lenscraft/optics`）
+MoonBit Optics：Zemax `.zmx` 兼容三维序列光线追迹、Seidel/Zernike/MTF 分析与 DLS 镜头优化库（模块名 `3azy666-ship-it/optics`）
 
 ## 2. 项目简介
 
@@ -40,7 +40,7 @@ MoonBit Optics 是用纯 MoonBit 编写的序列光学分析、自动镜头优�
 - **外部离线对照工具（未链接、未拷贝、未随包分发）**：`Python 3 + NumPy`（`verification/verify_oracle.py`）— 许可证：`BSD-3-Clause`。
 - **本项目许可证**：`Apache-2.0`。
 
-## 8. 仓库与提交记录
+## 8. GitHub 仓库与提交记录
 
-- **本地仓库路径**：`moonbit-optics/`（当前保留在本地，暂未推送至 GitHub 与 mooncakes.io）。
+- **仓库链接**：https://github.com/3azy666-ship-it/moonbit-optics
 - **提交记录**：`main` 分支具备清晰分阶段开发提交历史（无空提交或无意义拆分），内置完整 `.github/workflows/ci.yml` 三后端检查、测试、打包与 Python+NumPy 独立对照 CI 配置。
