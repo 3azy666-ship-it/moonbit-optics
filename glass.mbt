@@ -58,8 +58,9 @@ fn normalize_glass_key(raw : String) -> String {
 }
 
 ///|
-/// Built-in catalog of 18 real optical glasses and optical materials
-/// with published Schott AG / Malitson / Tatian 3-term Sellmeier coefficients.
+/// Built-in catalog of 25 real optical glasses and UV/visible/IR optical materials
+/// with published Schott AG / Malitson / Dodge / Tatian / Barnes-Piltch / Salzberg-Villa
+/// 3-term Sellmeier coefficients.
 pub fn catalog_glasses() -> Array[GlassCatalogEntry] {
   [
     {
@@ -278,6 +279,90 @@ pub fn catalog_glasses() -> Array[GlassCatalogEntry] {
       min_um: 0.20,
       max_um: 1.13,
     },
+    {
+      name: "N-BAK4",
+      manufacturer: "SCHOTT",
+      b1: 1.28834642,
+      b2: 0.132817724,
+      b3: 0.945395373,
+      c1: 0.00779980626,
+      c2: 0.0315631177,
+      c3: 105.965875,
+      min_um: 0.33,
+      max_um: 2.50,
+    },
+    {
+      name: "N-SF57",
+      manufacturer: "SCHOTT",
+      b1: 1.81651371,
+      b2: 0.428893641,
+      b3: 1.07186278,
+      c1: 0.0143704198,
+      c2: 0.0592801172,
+      c3: 121.419942,
+      min_um: 0.40,
+      max_um: 2.50,
+    },
+    {
+      name: "N-LASF9",
+      manufacturer: "SCHOTT",
+      b1: 2.00029547,
+      b2: 0.298926886,
+      b3: 1.80691843,
+      c1: 0.0121426017,
+      c2: 0.0538736236,
+      c3: 156.530829,
+      min_um: 0.38,
+      max_um: 2.50,
+    },
+    {
+      name: "SAPPHIRE",
+      manufacturer: "MALITSON-1962",
+      b1: 1.4313493,
+      b2: 0.65054713,
+      b3: 5.3414021,
+      c1: 0.0052799261,
+      c2: 0.0142382647,
+      c3: 325.017834,
+      min_um: 0.26,
+      max_um: 5.50,
+    },
+    {
+      name: "MGF2",
+      manufacturer: "DODGE-1984",
+      b1: 0.48755108,
+      b2: 0.39875031,
+      b3: 2.3120353,
+      c1: 0.0018821784,
+      c2: 0.0089518885,
+      c3: 566.135591,
+      min_um: 0.20,
+      max_um: 7.04,
+    },
+    {
+      name: "GERMANIUM",
+      manufacturer: "BARNES-PILTCH-1979",
+      b1: 8.28156,
+      b2: 6.72880,
+      b3: 0.21307,
+      c1: 0.0,
+      c2: 0.44105,
+      c3: 3870.1,
+      min_um: 2.0,
+      max_um: 14.0,
+    },
+    {
+      name: "SILICON",
+      manufacturer: "SALZBERG-VILLA-1957",
+      b1: 10.6684293,
+      b2: 0.0030434748,
+      b3: 1.54133408,
+      c1: 0.0909121927,
+      c2: 1.28766018,
+      c3: 1218816.0,
+      min_um: 1.2,
+      max_um: 14.0,
+    },
   ]
 }
 
@@ -303,6 +388,12 @@ pub fn lookup_glass(name : String) -> GlassCatalogEntry? {
     "SILICA" | "FS" | "FUSEDSILICA" | "SIO2" => "FUSED-SILICA"
     "FLUORITE" => "CAF2"
     "H2O" => "WATER"
+    "BAK4" => "N-BAK4"
+    "SF57" => "N-SF57"
+    "LASF9" => "N-LASF9"
+    "AL2O3" => "SAPPHIRE"
+    "GE" => "GERMANIUM"
+    "SI" => "SILICON"
     _ => key
   }
   for entry in catalog_glasses() {

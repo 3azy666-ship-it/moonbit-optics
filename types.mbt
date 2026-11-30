@@ -549,3 +549,171 @@ pub(all) struct SnapshotDiff {
   passed : Bool
   regressions : Array[String]
 }
+
+///|
+/// Single pupil-zone sample on a Longitudinal Spherical Aberration (LSA) curve.
+#derive(Debug, Eq, ToJson)
+pub(all) struct LsaSample {
+  pupil_zone : Double
+  axial_shift_mm : Double
+  valid : Bool
+}
+
+///|
+/// Longitudinal spherical aberration curve for a single wavelength channel.
+#derive(Debug, Eq, ToJson)
+pub(all) struct LsaWavelengthCurve {
+  wavelength_idx : Int32
+  wavelength_um : Double
+  paraxial_focus_shift_mm : Double
+  marginal_focus_shift_mm : Double
+  samples : Array[LsaSample]
+}
+
+///|
+/// Complete Longitudinal Spherical & Chromatic Focal Shift report across all wavelengths.
+#derive(Debug, Eq, ToJson)
+pub(all) struct LsaReport {
+  curves : Array[LsaWavelengthCurve]
+  max_abs_lsa_mm : Double
+  chromatic_focal_shift_mm : Double
+}
+
+///|
+/// Finite-ray astigmatic field curvature (T/S focus shifts) and distortion at one field point.
+#derive(Debug, Eq, ToJson)
+pub(all) struct FieldCurveSample {
+  field_fraction : Double
+  field_value : Double
+  tangential_shift_mm : Double
+  sagittal_shift_mm : Double
+  astigmatism_mm : Double
+  distortion_pct : Double
+  valid : Bool
+}
+
+///|
+/// Field curvature (T/S) and optical distortion curves across the full field of view.
+#derive(Debug, Eq, ToJson)
+pub(all) struct FieldCurvatureReport {
+  is_angular_field : Bool
+  max_field_value : Double
+  max_astigmatism_mm : Double
+  max_abs_distortion_pct : Double
+  samples : Array[FieldCurveSample]
+}
+
+///|
+/// Optical surface coating model for Fresnel polarization reflectance/transmittance.
+#derive(Debug, Eq, ToJson)
+pub(all) enum CoatingModel {
+  /// Bare uncoated dielectric interface (exact Fresnel s/p reflectance).
+  Uncoated
+  /// Quarter-wave MgF2 (n ~ 1.38) single-layer anti-reflection coating centered at `ref_wavelength_um`.
+  SingleLayerMgF2(Double)
+  /// Idealized constant surface reflectance (e.g. 0.98 for protected aluminum mirror or 0.005 broadband AR).
+  FixedReflectance(Double)
+}
+
+///|
+/// Per-surface Fresnel polarization reflectance and transmittance along a ray.
+#derive(Debug, Eq, ToJson)
+pub(all) struct FresnelSurfaceMetrics {
+  surface_index : Int32
+  incidence_deg : Double
+  rs : Double
+  rp : Double
+  r_unpolarized : Double
+  t_unpolarized : Double
+}
+
+///|
+/// Total Fresnel throughput along a traced ray.
+#derive(Debug, Eq, ToJson)
+pub(all) struct RayTransmissionResult {
+  wavelength_um : Double
+  total_transmittance : Double
+  total_reflectance_loss : Double
+  surfaces : Array[FresnelSurfaceMetrics]
+}
+
+///|
+/// Relative illumination sample across the field of view.
+#derive(Debug, Eq, ToJson)
+pub(all) struct RelativeIlluminationPoint {
+  field_fraction : Double
+  field_value : Double
+  relative_illumination : Double
+  unvignetted_fraction : Double
+  mean_fresnel_transmittance : Double
+}
+
+///|
+/// Full-field Relative Illumination report combining cos^4, physical vignetting, and Fresnel loss.
+#derive(Debug, Eq, ToJson)
+pub(all) struct RelativeIlluminationReport {
+  on_axis_transmittance : Double
+  min_relative_illumination : Double
+  samples : Array[RelativeIlluminationPoint]
+}
+
+///|
+/// Single radial point on a diffraction Encircled Energy curve.
+#derive(Debug, Eq, ToJson)
+pub(all) struct EncircledEnergyPoint {
+  radius_um : Double
+  enclosed_fraction : Double
+}
+
+///|
+/// 2D FFT PSF diffraction Encircled Energy report (`EE50`, `EE80`, `EE90`).
+#derive(Debug, Eq, ToJson)
+pub(all) struct EncircledEnergyReport {
+  field_idx : Int32
+  wavelength_um : Double
+  airy_radius_um : Double
+  ee50_radius_um : Double
+  ee80_radius_um : Double
+  ee90_radius_um : Double
+  curve : Array[EncircledEnergyPoint]
+}
+
+///|
+/// Single defocus sample in a Through-Focus MTF sweep.
+#derive(Debug, Eq, ToJson)
+pub(all) struct ThroughFocusMtfSample {
+  defocus_mm : Double
+  mtf_tangential : Double
+  mtf_sagittal : Double
+  strehl_psf : Double
+}
+
+///|
+/// Through-Focus Diffraction MTF sweep report and Depth of Focus (DOF).
+#derive(Debug, Eq, ToJson)
+pub(all) struct ThroughFocusMtfReport {
+  field_idx : Int32
+  wavelength_um : Double
+  target_freq_lpmm : Double
+  threshold_mtf : Double
+  best_focus_defocus_mm : Double
+  peak_mtf_avg : Double
+  depth_of_focus_mm : Double
+  samples : Array[ThroughFocusMtfSample]
+}
+
+///|
+/// Deterministic seeded Monte Carlo manufacturing tolerance yield report.
+#derive(Debug, Eq, ToJson)
+pub(all) struct MonteCarloToleranceReport {
+  trials : Int32
+  seed : UInt64
+  nominal_rms_mm : Double
+  mean_rms_mm : Double
+  median_rms_mm : Double
+  p90_rms_mm : Double
+  p98_rms_mm : Double
+  max_rms_mm : Double
+  spec_limit_rms_mm : Double
+  pass_yield_pct : Double
+}
