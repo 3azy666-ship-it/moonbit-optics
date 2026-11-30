@@ -23,9 +23,13 @@ All source code in `moonbit-optics` (`lenscraft/optics`) is an original, clean-r
 
 Refractive index dispersion formulas use standard public physical constants ($n^2(\lambda) - 1 = \sum_{k=1}^3 \frac{B_k \lambda^2}{\lambda^2 - C_k}$, $\lambda$ in $\mu\text{m}$):
 
-- **SCHOTT Optical Glass Data Sheets** (publicly published material parameters for `N-BK7`, `N-K5`, `N-SK2`, `N-SK16`, `N-LAK9`, `N-LAF2`, `N-BAF10`, `N-FK51A`, `N-F2`, `N-SF2`, `N-SF5`, `N-SF6`, `N-SF11`).
+- **SCHOTT Optical Glass Data Sheets** (publicly published material parameters for `N-BK7`, `N-K5`, `N-SK2`, `N-SK16`, `N-LAK9`, `N-LAF2`, `N-BAF10`, `N-BAK4`, `N-FK51A`, `N-F2`, `N-SF2`, `N-SF5`, `N-SF6`, `N-SF11`, `N-SF57`, `N-LASF9`).
 - **Fused Silica ($\text{SiO}_2$)**: I. H. Malitson, "Interspecimen Comparison of the Refractive Index of Fused Silica," *J. Opt. Soc. Am.* 55(10), 1205–1209 (1965).
 - **Calcium Fluoride ($\text{CaF}_2$)**: I. H. Malitson, "A Redetermination of Some Optical Properties of Calcium Fluoride," *Applied Optics* 2(11), 1103–1107 (1963).
+- **Sapphire ($\text{Al}_2\text{O}_3$, ordinary ray)**: I. H. Malitson, "Refraction and Dispersion of Synthetic Sapphire," *J. Opt. Soc. Am.* 52(12), 1377–1379 (1962).
+- **Magnesium Fluoride ($\text{MgF}_2$, ordinary ray)**: M. J. Dodge, "Refractive properties of magnesium fluoride," *Applied Optics* 23(12), 1980–1985 (1984).
+- **Germanium ($\text{Ge}$, MWIR/LWIR)**: N. P. Barnes and M. S. Piltch, "Temperature-dependent Sellmeier coefficients and nonlinear optics average power limit for germanium," *J. Opt. Soc. Am.* 69(1), 178–180 (1979).
+- **Silicon ($\text{Si}$, NIR/IR)**: C. D. Salzberg and J. J. Villa, "Infrared Refractive Indexes of Silicon Germanium and Modified Selenium Glass," *J. Opt. Soc. Am.* 47(3), 244–246 (1957).
 - **Zinc Selenide ($\text{ZnSe}$)**: B. Tatian, "Fitting refractive-index data with the Sellmeier dispersion formula," *Applied Optics* 23(24), 4477–4485 (1984).
 - **Water ($\text{H}_2\text{O}$)**: M. Daimon and A. Masumura, "Measurement of the refractive index of distilled water from the near-infrared region to the ultraviolet region," *Applied Optics* 46(18), 3811–3820 (2007).
 - **PMMA**: N. Sultanova, S. Kasarova, and I. Nikolov, *Acta Physica Polonica A* 116(4), 585–587 (2009).

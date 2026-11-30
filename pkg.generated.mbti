@@ -33,6 +33,8 @@ pub fn fft_2d_inplace(Int32, Array[Double], Array[Double], Bool) -> Unit
 
 pub fn fmt_fixed(Double, Int32) -> String
 
+pub fn fresnel_interface_reflectance(Double, Double, Double, CoatingModel, Double) -> (Double, Double)
+
 pub fn glass_label(GlassModel) -> String
 
 pub fn group_index(GlassModel, Double) -> Result[Double, OpticsError]
@@ -67,6 +69,8 @@ pub fn refract_or_reflect_3d(Vec3, Vec3, Double, Double, Bool) -> (Vec3, Double,
 
 pub fn refractive_index(GlassModel, Double) -> Result[Double, OpticsError]
 
+pub fn render_aberration_curves_svg(LensSystem, LsaReport, FieldCurvatureReport, width? : Int32, height? : Int32) -> String
+
 pub fn render_layout_svg(LensSystem, width? : Int32, height? : Int32) -> String
 
 pub fn render_mtf_svg(LensSystem, MtfResult, max_freq_lpmm? : Double, width? : Int32, height? : Int32) -> String
@@ -93,9 +97,63 @@ pub(all) enum ApertureSpec {
 }
 
 #derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) enum CoatingModel {
+  Uncoated
+  SingleLayerMgF2(Double)
+  FixedReflectance(Double)
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct EncircledEnergyPoint {
+  radius_um : Double
+  enclosed_fraction : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct EncircledEnergyReport {
+  field_idx : Int32
+  wavelength_um : Double
+  airy_radius_um : Double
+  ee50_radius_um : Double
+  ee80_radius_um : Double
+  ee90_radius_um : Double
+  curve : Array[EncircledEnergyPoint]
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct FieldCurvatureReport {
+  is_angular_field : Bool
+  max_field_value : Double
+  max_astigmatism_mm : Double
+  max_abs_distortion_pct : Double
+  samples : Array[FieldCurveSample]
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct FieldCurveSample {
+  field_fraction : Double
+  field_value : Double
+  tangential_shift_mm : Double
+  sagittal_shift_mm : Double
+  astigmatism_mm : Double
+  distortion_pct : Double
+  valid : Bool
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) enum FieldSpec {
   AngleDeg(Double, Double)
   ObjectHeightMm(Double, Double)
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct FresnelSurfaceMetrics {
+  surface_index : Int32
+  incidence_deg : Double
+  rs : Double
+  rp : Double
+  r_unpolarized : Double
+  t_unpolarized : Double
 }
 
 #derive(Eq, @debug.Debug, @json.ToJson)
@@ -133,10 +191,16 @@ pub(all) struct LensSystem {
 }
 pub fn LensSystem::analyze(Self, spot_rings? : Int32, mtf_fft_size? : Int32) -> Result[SystemSnapshot, OpticsError]
 pub fn LensSystem::audit_system(Self) -> Result[OpticsAuditCertificate, OpticsError]
+pub fn LensSystem::compute_encircled_energy(Self, Int32, wavelength_um? : Double, fft_size? : Int32) -> Result[EncircledEnergyReport, OpticsError]
+pub fn LensSystem::compute_field_curves(Self, field_steps? : Int32, wavelength_um? : Double) -> Result[FieldCurvatureReport, OpticsError]
+pub fn LensSystem::compute_lsa(Self, zones? : Int32) -> Result[LsaReport, OpticsError]
 pub fn LensSystem::compute_mtf(Self, Int32, wavelength_um? : Double, fft_size? : Int32) -> Result[MtfResult, OpticsError]
 pub fn LensSystem::compute_ray_fan(Self, Int32, wavelength_idx? : Int32, samples? : Int32) -> Result[RayFanResult, OpticsError]
+pub fn LensSystem::compute_ray_transmission(Self, RayTraceResult, coating? : CoatingModel, mirror_reflectance? : Double) -> RayTransmissionResult
+pub fn LensSystem::compute_relative_illumination(Self, coating? : CoatingModel, field_steps? : Int32, pupil_rings? : Int32) -> Result[RelativeIlluminationReport, OpticsError]
 pub fn LensSystem::compute_seidel(Self) -> Result[SeidelReport, OpticsError]
 pub fn LensSystem::compute_spot_diagram(Self, rings? : Int32) -> Result[SpotReport, OpticsError]
+pub fn LensSystem::compute_through_focus_mtf(Self, Int32, Double, Double, steps? : Int32, threshold_mtf? : Double, fft_size? : Int32) -> Result[ThroughFocusMtfReport, OpticsError]
 pub fn LensSystem::compute_wavefront(Self, Int32, wavelength_um? : Double, grid_size? : Int32) -> Result[WavefrontReport, OpticsError]
 pub fn LensSystem::from_zmx(String) -> Result[Self, OpticsError]
 pub fn LensSystem::is_infinite_conjugate(Self) -> Bool
@@ -144,6 +208,7 @@ pub fn LensSystem::optimize_dls(Self, OptimizationConfig) -> Result[Optimization
 pub fn LensSystem::paraxial_analysis(Self, wavelength_um? : Double) -> Result[ParaxialSummary, OpticsError]
 pub fn LensSystem::paraxial_stop_radius(Self, Double) -> Result[Double, OpticsError]
 pub fn LensSystem::primary_wavelength_um(Self) -> Double
+pub fn LensSystem::run_monte_carlo_tolerance(Self, ToleranceSpec, trials? : Int32, seed? : UInt64, spec_limit_rms_mm? : Double) -> Result[MonteCarloToleranceReport, OpticsError]
 pub fn LensSystem::run_tolerance_analysis(Self, ToleranceSpec) -> Result[ToleranceReport, OpticsError]
 pub fn LensSystem::stop_index(Self) -> Int32
 pub fn LensSystem::surface_vertex_z(Self) -> Array[Double]
@@ -152,6 +217,43 @@ pub fn LensSystem::trace_ray(Self, Int32, Double, Double, wavelength_um? : Doubl
 pub fn LensSystem::trace_ray_from(Self, Vec3, Vec3, Double, Int32, Double, Double, max_surface? : Int32, check_aperture? : Bool) -> Result[RayTraceResult, OpticsError]
 pub fn LensSystem::validate(Self) -> Result[Unit, OpticsError]
 pub fn LensSystem::verify_ray_reversibility(Self, RayTraceResult) -> Result[(Double, Double), OpticsError]
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct LsaReport {
+  curves : Array[LsaWavelengthCurve]
+  max_abs_lsa_mm : Double
+  chromatic_focal_shift_mm : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct LsaSample {
+  pupil_zone : Double
+  axial_shift_mm : Double
+  valid : Bool
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct LsaWavelengthCurve {
+  wavelength_idx : Int32
+  wavelength_um : Double
+  paraxial_focus_shift_mm : Double
+  marginal_focus_shift_mm : Double
+  samples : Array[LsaSample]
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct MonteCarloToleranceReport {
+  trials : Int32
+  seed : UInt64
+  nominal_rms_mm : Double
+  mean_rms_mm : Double
+  median_rms_mm : Double
+  p90_rms_mm : Double
+  p98_rms_mm : Double
+  max_rms_mm : Double
+  spec_limit_rms_mm : Double
+  pass_yield_pct : Double
+}
 
 #derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct MtfPoint {
@@ -309,6 +411,30 @@ pub(all) struct RayTraceResult {
 }
 
 #derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct RayTransmissionResult {
+  wavelength_um : Double
+  total_transmittance : Double
+  total_reflectance_loss : Double
+  surfaces : Array[FresnelSurfaceMetrics]
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct RelativeIlluminationPoint {
+  field_fraction : Double
+  field_value : Double
+  relative_illumination : Double
+  unvignetted_fraction : Double
+  mean_fresnel_transmittance : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct RelativeIlluminationReport {
+  on_axis_transmittance : Double
+  min_relative_illumination : Double
+  samples : Array[RelativeIlluminationPoint]
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct SeidelReport {
   wavelength_um : Double
   surfaces : Array[SurfaceSeidel]
@@ -439,6 +565,26 @@ pub(all) struct SystemSnapshot {
   wavefront_on_axis : WavefrontReport
   mtf_on_axis : MtfResult
   audit : OpticsAuditCertificate
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct ThroughFocusMtfReport {
+  field_idx : Int32
+  wavelength_um : Double
+  target_freq_lpmm : Double
+  threshold_mtf : Double
+  best_focus_defocus_mm : Double
+  peak_mtf_avg : Double
+  depth_of_focus_mm : Double
+  samples : Array[ThroughFocusMtfSample]
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct ThroughFocusMtfSample {
+  defocus_mm : Double
+  mtf_tangential : Double
+  mtf_sagittal : Double
+  strehl_psf : Double
 }
 
 #derive(Eq, @debug.Debug, @json.ToJson)

@@ -1,119 +1,41 @@
 # MoonBit Optics (`lenscraft/optics`)
 
-A clean-room, zero-dependency sequential **3D optical ray-tracing, Seidel aberration, Zernike wavefront, 2D FFT diffraction MTF, Damped Least Squares (Levenberg-Marquardt) lens optimization, and manufacturing tolerance engine** written in pure **MoonBit** (`moonc >= 1.0.0-rc1`).
+**Pure MoonBit sequential 3D optical ray-tracing, Seidel aberration, Noll Zernike wavefront, 2D FFT diffraction MTF, Fresnel transmission, Damped Least Squares lens optimization, and manufacturing tolerance engine with independent physical conservation certificates.**
 
-Compiles identically across **JavaScript**, **Wasm-GC**, and **Native** targets with zero C FFI and zero third-party runtime dependencies (only `moonbitlang/core`).
+- **Toolchain**: `moonc >= 1.0.0-rc1` (verified on `moonc v1.0.0-rc1+3c0520448`, `moon 0.1.20261126`)
+- **Backends**: JavaScript (`js`), WebAssembly GC (`wasm-gc`), and Native (`native`) — zero C FFI, zero third-party runtime dependencies (`moonbitlang/core` only)
+- **License**: Apache-2.0 ([LICENSE](LICENSE)) · Clean-room attributions in [SOURCES.md](SOURCES.md)
 
-## Why MoonBit Optics?
-
-Across the 4,130+ packages on `mooncakes.io`, optical physics and lens design remain a complete ecosystem gap. `moonbit-optics` brings industrial optical engineering workflows—parsing real Zemax `.zmx` prescriptions, evaluating Schott/Malitson Sellmeier glass dispersion, tracing exact 3D skew rays through spherical/conic/even-aspheric/reflective trains, decomposing wavefronts into orthonormal Noll Zernike polynomials, computing diffraction MTF via pure MoonBit 2D Radix-2 FFT, optimizing lenses via column-equilibrated Levenberg-Marquardt DLS, running ISO-style RSS tolerance budgets, and rendering zero-dependency SVG/HTML engineering reports—directly to MoonBit, WebAssembly, Node.js, and native binaries.
+---
 
 ## Core Capabilities
 
-- **Zemax `.zmx` Prescription I/O & Validation**: Parses standard sequential Zemax keywords (`ENPD`, `FNUM`, `WAVM`, `PWAV`, `FTYP`, `XFLN`, `YFLN`, `SURF`, `TYPE STANDARD|EVENASPH`, `CURV`, `RADI`, `DISZ`, `GLAS`, `DIAM`, `CONI`, `PARM 2..5`, `STOP`, `COMM`, plus `DECE`/`TILT` perturbation directives) with 1-based line-number and keyword diagnostics, strict physical validation, and lossless `LensSystem::to_zmx()` round-trip serialization.
-- **18-Glass Published Sellmeier Dispersion Catalog**: Built-in Schott AG, Malitson, and Tatian 3-term Sellmeier coefficients (`N-BK7`, `N-K5`, `N-SK2`, `N-SK16`, `N-LAK9`, `N-LAF2`, `N-BAF10`, `N-FK51A`, `N-F2`, `N-SF2`, `N-SF5`, `N-SF6`, `N-SF11`, `FUSED-SILICA`, `CAF2`, `ZNSE`, `PMMA`, `WATER`), plus custom `Sellmeier(...)` and `ModelGlass(nd, Vd)` media, analytical `dn/dlambda`, group index $n_g$, Abbe number $V_d$, and partial dispersion $P_{g,F}$.
-- **Paraxial Gaussian Optics & Exact Seidel 3rd-Order Aberrations**: Unimodular reduced-coordinate ABCD transfer matrices ($\det = 1$ across arbitrary refractive and reflective mirror trains), Entrance/Exit pupil imaging, EFL/BFL/FFL/F/#, Petzval sum, Lagrange invariant conservation, and singularity-free Welford Seidel sums ($S_I \dots S_V$, $C_L$, $C_T$) including conic ($k$) and 4th-order aspheric ($A_4$) surface terms.
-- **Exact 3D Skew Ray Tracing & Iterative Pupil Aiming**:
-  - Cancellation-free Citardauq conic intersection augmented with exact vertex-branch discrimination $1 - (1 + k) c z \ge 0$ (eliminating phantom second-sheet interception on hyperbolic Cassegrain/Ritchey-Chrétien mirrors and steep spherical caps).
-  - Safeguarded Newton-Raphson solver for even polynomial aspheres ($A_4, A_6, A_8, A_{10}$) converging to $|z - \text{sag}(r)| < 10^{-14}\,\text{mm}$.
-  - 3D vector Snell refraction with exact Total Internal Reflection (TIR) detection, mirror reflection, surface tilts/decenters, vignetting checks, and 2D Newton iterative pupil ray aiming onto the real physical aperture stop.
-- **Spot Diagrams, Ray Fans, Zernike Wavefront & 2D FFT Diffraction MTF**:
-  - Multi-field polychromatic hexapolar spot diagrams with Airy disk comparison, distortion %, and closed-form analytical best-focus shift.
-  - Tangential and sagittal transverse ray aberration fans.
-  - Cancellation-free rationalized exit-pupil reference sphere OPD, 15-term orthonormal Noll Zernike decomposition ($Z_1 \dots Z_{15}$) via Householder QR least squares, Maréchal and exact Strehl ratios.
-  - Pure MoonBit 2× zero-padded 2D Radix-2 Cooley-Tukey FFT computing PSF and Tangential/Sagittal MTF against the analytical circular-aperture diffraction limit.
-- **Damped Least Squares (Levenberg-Marquardt) Optimizer & Manufacturing Tolerancing**:
-  - Multi-variable optimization over `Curvature`, `Thickness`, `Conic`, `AsphereA4`, `AsphereA6`, and `AsphereA8` with **Jacobian column equilibration** (preventing condition-number squaring across variables spanning 10+ orders of magnitude), target EFL constraints, axial color weighting, and positive-thickness guards.
-  - Commercial and precision ISO-style tolerance sensitivity analysis ($\Delta R\%$, $\Delta t$, $\Delta n$, decenter, tilt with optional back-focus compensator) producing ranked top-offender budgets, RSS as-built estimates, and worst-case bounds.
-- **Independent Physical Conservation Audit Certificate & CI Regression Diff**:
-  - Every `LensSystem::audit_system()` verifies 6 physical laws: prescription validity, 3D vector Snell/reflection law residual ($< 10^{-12}$), Helmholtz time-reversal ray reciprocity ($< 10^{-8}\,\text{mm}$), paraxial Lagrange invariant drift ($< 10^{-12}$), small-aperture finite-vs-paraxial EFL convergence ($< 10^{-6}$), and 2D FFT Parseval energy conservation ($< 10^{-11}$).
-  - `compare_snapshots()` enables automated optical CI regression gating.
-- **Zero-Dependency SVG & Offline HTML Reports**: True-scale 2D optical cross-section SVG (curved lens polygons, mirrors, stop ticks, multi-field ray fans), multi-field Spot Diagram SVG with Airy circles, Diffraction MTF SVG, and complete single-file offline HTML Optical Engineering Reports.
+1. **Zemax `.zmx` Prescription I/O & Validation** (`zmx_parser.mbt`, `zmx_writer.mbt`, `validate.mbt`): Parses standard sequential keywords (`ENPD`, `FNUM`, `WAVM`, `PWAV`, `FTYP 0|1`, `XFLN`, `YFLN`, `SURF`, `TYPE STANDARD|EVENASPH`, `CURV`, `RADI`, `DISZ`, `GLAS`, `DIAM`, `CONI`, `PARM 2..5`, `STOP`, `COMM`, `DECE`, `TILT`, `MODEL`, `SELLMEIER`) with 1-based line/keyword diagnostics and lossless `to_zmx()` round-trip serialization.
+2. **25-Material Published Sellmeier Catalog** (`glass.mbt`): Schott optical glasses (`N-BK7`, `N-K5`, `N-SK2`, `N-SK16`, `N-LAK9`, `N-LAF2`, `N-BAF10`, `N-BAK4`, `N-FK51A`, `N-F2`, `N-SF2`, `N-SF5`, `N-SF6`, `N-SF11`, `N-SF57`, `N-LASF9`) and UV/VIS/IR materials (`FUSED-SILICA`, `CAF2`, `SAPPHIRE`, `MGF2`, `ZNSE`, `GERMANIUM`, `SILICON`, `PMMA`, `WATER`), plus analytical `dn/dlambda`, group index, Abbe number `Vd`, and partial dispersion `Pg,F`.
+3. **Paraxial ABCD, Seidel Aberrations & 3D Skew Ray Tracing** (`paraxial.mbt`, `raytrace.mbt`):
+   - Unimodular reduced-coordinate ABCD (`det = 1`) across refractive and mirror trains, exact ENP/EXP imaging, finite/infinite conjugates, and Lagrange invariant tracking.
+   - Singularity-free Welford 3rd-order Seidel sums (`S1..S5`, `CL`, `CT`) including conic `k` and even-asphere `A4` contributions.
+   - Cancellation-free Citardauq conic intersection with exact vertex-branch discrimination `1 - (1 + k) c z >= 0` (eliminating phantom second-sheet interception on hyperbolic mirrors and steep spheres), safeguarded Newton-Raphson even-asphere intersection (`< 1e-14 mm`), 3D vector Snell/TIR/reflection, surface decenter/tilt transforms, and 2D Newton iterative physical-stop ray aiming.
+4. **Image Quality, Wavefront, Diffraction MTF & Fresnel Throughput** (`analysis.mbt`, `advanced_analysis.mbt`):
+   - Multi-field polychromatic hexapolar spot diagrams with Airy disk comparison and closed-form analytical best-focus shift; tangential/sagittal transverse ray fans.
+   - Longitudinal Spherical & Chromatic Aberration (LSA), finite-ray Tangential/Sagittal astigmatic field curvature and distortion curves.
+   - Exact s/p Fresnel reflectance, single-layer quarter-wave `MgF2` thin-film AR interference, and full-field Relative Illumination (`cos^4` + vignetting + Fresnel loss).
+   - Rationalized exit-pupil reference-sphere OPD, 15-term orthonormal Noll Zernike fitting via Householder QR, 2x zero-padded pure MoonBit 2D Radix-2 FFT PSF/MTF, diffraction Encircled Energy (`EE50`/`EE80`/`EE90`), and Through-Focus MTF Depth of Focus (DOF).
+5. **DLS Optimizer, Manufacturing Tolerancing & Conservation Audit** (`optimizer.mbt`, `tolerance.mbt`, `audit.mbt`):
+   - Column-equilibrated Levenberg-Marquardt DLS optimizer over `Curvature`, `Thickness`, `Conic`, and `AsphereA4/A6/A8` with target EFL and positive-thickness guards.
+   - Commercial/precision OAT sensitivity ranking + RSS/worst-case budgets + deterministic SplitMix64 Box-Muller Monte Carlo as-built yield simulation.
+   - Independent 6-law `OpticsAuditCertificate` (prescription validity, 3D Snell residual, Helmholtz time-reversal reciprocity, Lagrange invariant drift, small-aperture finite-vs-paraxial EFL convergence, 2D FFT Parseval energy conservation) and `compare_snapshots()` CI regression diff.
+6. **Zero-Dependency SVG & Offline HTML Engineering Reports** (`svg.mbt`, `report_html.mbt`): True-scale 2D optical cross-section SVG, multi-field Spot Diagram SVG, Diffraction MTF SVG, dual-panel LSA + Field Curvature SVG, and standalone single-file HTML engineering reports.
 
-## Built-In Classic Optical Benchmarks
+---
 
-All 6 prescriptions live in `examples/*.zmx` and are embedded via `@optics.load_benchmark(name)`:
-
-| Benchmark | Prescription | EFL (mm) | F/# | Key Verification Property |
-| :--- | :--- | ---: | ---: | :--- |
-| `fraunhofer_doublet` | 100 mm f/5 `N-BK7` + `N-F2` | 100.000 | f/5.0 | Exact zero axial color ($C_L \approx 0$) & zero $S_I$ |
-| `cooke_triplet` | 50 mm f/4 `N-SK16`/`N-F2`/`N-SK16` (20° HFOV) | 50.023 | f/4.0 | Wide-angle internal-stop pupil ray aiming |
-| `double_gauss` | 50 mm f/2 6-element Biotar/Mandler (14° HFOV) | 50.172 | f/2.0 | Fast 11-surface multi-field polychromatic lens |
-| `ritchey_chretien` | 1000 mm f/8 2-mirror hyperbolic telescope | 1000.000 | f/8.0 | Exact aplanat ($|S_I|, |S_{II}| < 10^{-11}$), Strehl `0.99999` |
-| `aspheric_singlet` | 25 mm f/2 `FUSED-SILICA` HeNe collimator | 25.000 | f/2.0 | Even-asphere $A_4/A_6/A_8$, Strehl `0.9992`, MTF@30 `0.952` |
-| `aberrated_doublet` | 100 mm f/4 unoptimized starting doublet | 121.512 | f/4.9 | DLS optimizer reduces RMS spot by **>100×** to 100 mm EFL |
-
-## Requirements & Installation
-
-- **MoonBit toolchain**: `moonc >= 1.0.0-rc1` (verified with `moonc v1.0.0-rc1+3c0520448`).
-- **Node.js** (optional, for `tools/optics.cjs` CLI & JS backend) and **Python 3 + NumPy** (optional, for offline oracle verification).
-
-To add as a MoonBit dependency (once published to mooncakes.io):
+## Installation & Quick Start
 
 ```bash
 moon add lenscraft/optics
 ```
 
-Or clone and build locally:
-
-```bash
-moon check --target all --deny-warn
-moon test --target js --deny-warn
-moon test --target wasm-gc --deny-warn
-moon test --target native --deny-warn
-```
-
-## Quick Start
-
-### 1. MoonBit Library API
-
-```moonbit
-let sys = @optics.load_benchmark("cooke_triplet").unwrap()
-let snap = sys.analyze().unwrap()
-println("EFL = " + snap.paraxial.efl.to_string() + " mm")
-println("Mean RMS spot = " + (snap.spot.mean_rms_radius_mm * 1000.0).to_string() + " um")
-println("Certified = " + snap.audit.certified.to_string())
-
-// Export zero-dependency SVG optical cross-section and offline HTML report
-let layout_svg = @optics.render_layout_svg(sys)
-let report_html = @optics.render_report_html(sys).unwrap()
-```
-
-### 2. Built-In Runnable Examples (`cmd/*`)
-
-```bash
-# Run all 6 classic benchmarks with full physical conservation audit certificates
-moon run cmd/main --target js
-moon run cmd/main --target wasm-gc
-moon run cmd/main --target native
-
-# Run Levenberg-Marquardt DLS automatic optimization demo (>100x RMS spot reduction)
-moon run cmd/optimize_demo --target js
-
-# Export 2D Cooke Triplet optical layout SVG and full offline HTML report
-moon run cmd/render_layout --target wasm-gc > cooke_layout.svg
-moon run cmd/render_report --target wasm-gc > cooke_report.html
-```
-
-### 3. Node.js CLI (`tools/optics.cjs`)
-
-```bash
-moon build --target js --release --deny-warn
-
-node tools/optics.cjs analyze examples/cooke_triplet.zmx
-node tools/optics.cjs tolerance examples/fraunhofer_doublet.zmx --precision
-node tools/optics.cjs optimize examples/aberrated_doublet.zmx 100.0
-node tools/optics.cjs diff examples/fraunhofer_doublet.zmx examples/aberrated_doublet.zmx
-node tools/optics.cjs layout examples/cooke_triplet.zmx cooke_layout.svg
-node tools/optics.cjs spot examples/fraunhofer_doublet.zmx doublet_spot.svg
-node tools/optics.cjs report examples/ritchey_chretien.zmx rc_report.html
-```
-
-Exit codes: `0` = certified / passed, `2` = CLI usage / I/O / Zemax parse or validation error, `3` = failed physical conservation audit or CI regression diff.
-
-## Verification & Reproducibility
-
-Every commit is verified by `.github/workflows/ci.yml` covering:
+Or build and verify locally from source:
 
 ```bash
 moon fmt --check
@@ -122,23 +44,105 @@ moon check --target all --deny-warn
 moon test --target js --deny-warn
 moon test --target wasm-gc --deny-warn
 moon test --target native --deny-warn
+```
+
+### Runnable MoonBit Examples (`cmd/*`)
+
+```bash
+# Run all 7 optical benchmarks with full 6-law physical conservation certificates
+moon run cmd/main --target wasm-gc
+
+# Run Levenberg-Marquardt DLS automatic optimization demo (>100x RMS spot reduction)
+moon run cmd/optimize_demo --target js
+
+# Export Cooke Triplet 2D optical layout SVG and full offline HTML report
+moon run cmd/render_layout --target wasm-gc > cooke_layout.svg
+moon run cmd/render_report --target wasm-gc > cooke_report.html
+```
+
+### Node.js CLI (`tools/optics.cjs`)
+
+```bash
+moon build --target js --release --deny-warn
+
+node tools/optics.cjs --help
+node tools/optics.cjs analyze examples/cooke_triplet.zmx
+node tools/optics.cjs analyze --stdin - < examples/finite_relay.zmx
+node tools/optics.cjs lsa examples/fraunhofer_doublet.zmx
+node tools/optics.cjs field-curves examples/cooke_triplet.zmx
+node tools/optics.cjs encircled-energy examples/aspheric_singlet.zmx 0
+node tools/optics.cjs transmission examples/cooke_triplet.zmx --mgf2
+node tools/optics.cjs through-focus examples/aspheric_singlet.zmx 50 0.04
+node tools/optics.cjs tolerance examples/fraunhofer_doublet.zmx --precision
+node tools/optics.cjs mc-tolerance examples/fraunhofer_doublet.zmx --precision 40
+node tools/optics.cjs optimize examples/aberrated_doublet.zmx 100.0
+node tools/optics.cjs diff examples/fraunhofer_doublet.zmx examples/aberrated_doublet.zmx
+node tools/optics.cjs layout examples/cooke_triplet.zmx cooke_layout.svg
+node tools/optics.cjs spot examples/fraunhofer_doublet.zmx doublet_spot.svg
+node tools/optics.cjs report examples/ritchey_chretien.zmx rc_report.html
+```
+
+CLI contract: JSON outputs carry `"schema": "moonbit.optics.v1"`. Inputs are decoded as strict UTF-8 (single optional leading UTF-8 BOM accepted; invalid UTF-8 bytes exit `2`). Exit codes: `0` = certified / passed, `2` = usage / I/O / UTF-8 / parse / validation error, `3` = failed conservation audit or CI regression diff.
+
+### Library API Snippet
+
+```moonbit
+let sys = @optics.load_benchmark("finite_relay").unwrap()
+let snap = sys.analyze().unwrap()
+assert_true(snap.audit.certified)
+let ee = sys.compute_encircled_energy(0).unwrap()
+let mc = sys.run_monte_carlo_tolerance(@optics.ToleranceSpec::precision(), trials=40, seed=42UL).unwrap()
+```
+
+---
+
+## Independent Verification & Benchmark Results
+
+Verified offline by [verification/verify_oracle.py](verification/verify_oracle.py) (independent clean-room Python + NumPy Sellmeier, ABCD, Seidel, and 3D conic/asphere ray-tracing oracle + 3-backend parity + 13-subcommand Node CLI tests) and [tools/ci_package_check.py](tools/ci_package_check.py) (Mooncakes archive audit):
+
+```bash
 moon build --target js --release --deny-warn
 moon build --target wasm-gc --release --deny-warn
 moon build --target native --release --deny-warn
-moon package --list
+python3 tools/ci_package_check.py
 python3 verification/verify_oracle.py
 ```
 
-`verification/verify_oracle.py` independently re-implements Sellmeier dispersion, ABCD paraxial optics, Welford Seidel aberrations, and 3D conic/even-asphere ray tracing with pupil aiming in clean-room Python + NumPy, cross-checking all 6 benchmarks against MoonBit's JS, Wasm-GC, and Native backends plus end-to-end Node CLI checks.
+Measured results on `moonc v1.0.0-rc1+3c0520448`:
 
-## Explicit Scope & Non-Goals
+| Benchmark (`examples/*.zmx`) | Type / Conjugate | EFL (mm) | F/# | Mean RMS Spot | On-Axis Strehl | Certified |
+| :--- | :--- | ---: | ---: | ---: | ---: | :---: |
+| `fraunhofer_doublet` | 100mm achromat (`N-BK7`+`N-F2`, inf) | 100.000 | f/5.00 | 24.30 um | 0.2148 | Yes |
+| `cooke_triplet` | 3-element anastigmat (20 deg HFOV, inf) | 50.023 | f/4.00 | 27.74 um | 0.3878 | Yes |
+| `double_gauss` | 6-element f/2 objective (14 deg HFOV, inf) | 50.172 | f/2.01 | 24.90 um | 0.1038 | Yes |
+| `ritchey_chretien` | 2-mirror hyperbolic aplanat (`S1=S2=0`, inf) | 1000.000 | f/8.00 | 7.85 um | 1.0000 | Yes |
+| `aspheric_singlet` | Even-asphere `A4/A6/A8` HeNe collimator | 25.000 | f/2.00 | 1.89 um | 0.9992 | Yes |
+| `aberrated_doublet` | Starting doublet for DLS optimization demo | 121.512 | f/4.86 | 1885.49 um | 0.0797 | Yes |
+| `finite_relay` | 1:1 symmetric relay (`m=-1.0`, `S2=S5=CT=0`) | 54.274 | f/6.78 | 15.36 um | 0.8294 | Yes |
 
-To keep engineering boundaries clear and auditable, `moonbit-optics` focuses on sequential geometric, aberration, and scalar-diffraction imaging optics and intentionally does **not** implement:
-- Non-sequential stray-light / Monte Carlo scattering or polarization Jones/Mueller thin-film coating stacks
-- Physical-optics beam propagation (Fresnel/angular-spectrum POP through intermediate caustics)
-- Gradient-index (GRIN) media, diffractive optical elements (DOE/kinoforms), or freeform XY-polynomial/biconic NURBS surfaces
-- Thermal opto-mechanical $dn/dT$ athermalization or full Monte Carlo multi-parameter statistical tolerancing (currently provides deterministic OAT sensitivity + RSS/worst-case budgets)
+- **3-Backend Cross-Parity (JS vs Wasm-GC vs Native)**: max absolute difference `2.22e-16` (1 ULP)
+- **Independent Python + NumPy Oracle (all 7 benchmarks)**: max paraxial error `3.41e-13`, max Seidel error `6.25e-17`, max 3D ray-trace error `1.14e-13`
+- **Unit & Domain Test Suite**: **51/51** passed across JS, Wasm-GC, and Native (`--deny-warn`)
 
-## License
+---
 
-Licensed under the **Apache-2.0** License. See [LICENSE](LICENSE) and [SOURCES.md](SOURCES.md) for published optical glass references and public-domain benchmark attributions.
+## Project Structure
+
+| Path | Responsibility |
+| :--- | :--- |
+| `types.mbt` | Core optical AST, surface/glass models, analysis/optimization/tolerance/audit result types |
+| `linear.mbt` | Scaled partial-pivoting linear solver, Householder QR least squares, 1D/2D Radix-2 FFT |
+| `glass.mbt` | 25-material Sellmeier dispersion catalog, aliases, `dn/dlambda`, group index, Abbe `Vd`, `Pg,F` |
+| `zmx_parser.mbt` / `zmx_writer.mbt` / `validate.mbt` | Zemax `.zmx` parser, lossless round-trip writer, and physical validator |
+| `paraxial.mbt` / `raytrace.mbt` | Unimodular ABCD, Welford Seidel (with conic/`A4`), 3D conic/asphere skew ray tracer & aiming |
+| `analysis.mbt` / `advanced_analysis.mbt` | Spot, ray fan, OPD/Noll Zernike, 2D FFT MTF, LSA, field curves, Fresnel/MgF2, EE, through-focus MTF |
+| `optimizer.mbt` / `tolerance.mbt` / `audit.mbt` | Column-equilibrated DLS optimizer, OAT RSS + seeded Monte Carlo tolerancing, 6-law audit & diff |
+| `benchmarks.mbt` / `examples/*.zmx` | 7 built-in public-domain optical prescriptions |
+| `svg.mbt` / `report_html.mbt` | Zero-dependency layout/spot/MTF/aberration SVG charts and offline HTML engineering report |
+| `cmd/*` | 5 runnable MoonBit executables (`main`, `optimize_demo`, `render_layout`, `render_report`, `audit_suite`) |
+| `js/` / `tools/optics.cjs` / `tools/ci_package_check.py` | CommonJS exports, 13-subcommand Node CLI (`--stdin`, UTF-8/BOM), archive hygiene checker |
+| `*_test.mbt` / `verification/verify_oracle.py` | 51 multi-backend tests and independent Python+NumPy oracle parity suite |
+
+## Explicit Boundaries
+
+Not supported in this release: non-sequential stray-light / scattering, multi-layer polarization Jones/Mueller coating stacks, physical-optics beam propagation (POP), gradient-index (GRIN) media, diffractive optical elements (DOE), freeform XY-polynomial surfaces, or thermal `dn/dT` athermalization.
