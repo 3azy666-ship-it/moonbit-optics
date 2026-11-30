@@ -683,3 +683,195 @@ pub fn render_mtf_svg(
   sb.write_string("</svg>\n")
   sb.to_string()
 }
+
+///|
+/// Render a dual-panel SVG combining Longitudinal Spherical & Chromatic Aberration (LSA)
+/// on the left and Tangential/Sagittal Astigmatic Field Curvature on the right.
+pub fn render_aberration_curves_svg(
+  sys : LensSystem,
+  lsa : LsaReport,
+  fc : FieldCurvatureReport,
+  width~ : Int32 = 860,
+  height~ : Int32 = 300,
+) -> String {
+  let w_f = width.to_double()
+  let h_f = height.to_double()
+  let half_w = w_f * 0.5
+  let pad_t = 44.0
+  let pad_b = 42.0
+  let pad_l = 52.0
+  let pad_r = 24.0
+  let pw = half_w - pad_l - pad_r
+  let ph = h_f - pad_t - pad_b
+
+  let sb = StringBuilder()
+  sb.write_string("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ")
+  sb.write_string(width.to_string())
+  sb.write_char(' ')
+  sb.write_string(height.to_string())
+  sb.write_string("\" width=\"")
+  sb.write_string(width.to_string())
+  sb.write_string("\" height=\"")
+  sb.write_string(height.to_string())
+  sb.write_string("\">\n")
+  sb.write_string(
+    "  <rect width=\"100%\" height=\"100%\" fill=\"#f8fafc\" rx=\"10\"/>\n",
+  )
+  sb.write_string(
+    "  <text x=\"18\" y=\"25\" font-family=\"system-ui,sans-serif\" font-size=\"13\" font-weight=\"700\" fill=\"#0f172a\">Longitudinal Aberration (LSA) &amp; Astigmatic Field Curvature — ",
+  )
+  sb.write_string(svg_escape(sys.title))
+  sb.write_string("</text>\n")
+
+  // Panel 1: LSA (x = focus shift mm, y = normalized pupil 0..1)
+  let lsa_span = if lsa.max_abs_lsa_mm > 0.01 {
+    lsa.max_abs_lsa_mm * 1.2
+  } else {
+    0.05
+  }
+  let p1_x = fn(dz : Double) -> Double {
+    pad_l + (dz + lsa_span) / (2.0 * lsa_span) * pw
+  }
+  let p1_y = fn(rho : Double) -> Double { pad_t + (1.0 - rho) * ph }
+
+  sb.write_string("  <rect x=\"")
+  sb.write_string(fmt_fixed(pad_l, 1))
+  sb.write_string("\" y=\"")
+  sb.write_string(fmt_fixed(pad_t, 1))
+  sb.write_string("\" width=\"")
+  sb.write_string(fmt_fixed(pw, 1))
+  sb.write_string("\" height=\"")
+  sb.write_string(fmt_fixed(ph, 1))
+  sb.write_string(
+    "\" fill=\"#ffffff\" stroke=\"#cbd5e1\" stroke-width=\"1\"/>\n",
+  )
+  // Zero focus axis
+  sb.write_string("  <line x1=\"")
+  sb.write_string(fmt_fixed(p1_x(0.0), 1))
+  sb.write_string("\" y1=\"")
+  sb.write_string(fmt_fixed(pad_t, 1))
+  sb.write_string("\" x2=\"")
+  sb.write_string(fmt_fixed(p1_x(0.0), 1))
+  sb.write_string("\" y2=\"")
+  sb.write_string(fmt_fixed(pad_t + ph, 1))
+  sb.write_string(
+    "\" stroke=\"#94a3b8\" stroke-width=\"1\" stroke-dasharray=\"4,3\"/>\n",
+  )
+
+  for c in lsa.curves {
+    sb.write_string("  <polyline points=\"")
+    sb.write_string(fmt_fixed(p1_x(c.paraxial_focus_shift_mm), 2))
+    sb.write_char(',')
+    sb.write_string(fmt_fixed(p1_y(0.0), 2))
+    sb.write_char(' ')
+    for s in c.samples {
+      if s.valid {
+        let clamped = if s.axial_shift_mm > lsa_span {
+          lsa_span
+        } else if s.axial_shift_mm < -lsa_span {
+          -lsa_span
+        } else {
+          s.axial_shift_mm
+        }
+        sb.write_string(fmt_fixed(p1_x(clamped), 2))
+        sb.write_char(',')
+        sb.write_string(fmt_fixed(p1_y(s.pupil_zone), 2))
+        sb.write_char(' ')
+      }
+    }
+    sb.write_string("\" fill=\"none\" stroke=\"")
+    sb.write_string(wavelength_dot_color(c.wavelength_idx))
+    sb.write_string("\" stroke-width=\"2.0\"/>\n")
+  }
+  sb.write_string("  <text x=\"")
+  sb.write_string(fmt_fixed(pad_l + pw * 0.5, 1))
+  sb.write_string("\" y=\"")
+  sb.write_string(fmt_fixed(h_f - 10.0, 1))
+  sb.write_string(
+    "\" text-anchor=\"middle\" font-family=\"system-ui,sans-serif\" font-size=\"11\" fill=\"#334155\">LSA Focus Shift (+/-",
+  )
+  sb.write_string(fmt_fixed(lsa_span, 3))
+  sb.write_string(" mm) vs Pupil Zone</text>\n")
+
+  // Panel 2: Field Curvature (x = T/S shift mm, y = field fraction 0..1)
+  let x2_off = half_w + pad_l
+  let mut fc_span = 0.05
+  for s in fc.samples {
+    if s.valid {
+      if s.tangential_shift_mm.abs() * 1.2 > fc_span {
+        fc_span = s.tangential_shift_mm.abs() * 1.2
+      }
+      if s.sagittal_shift_mm.abs() * 1.2 > fc_span {
+        fc_span = s.sagittal_shift_mm.abs() * 1.2
+      }
+    }
+  }
+  let p2_x = fn(dz : Double) -> Double {
+    x2_off + (dz + fc_span) / (2.0 * fc_span) * pw
+  }
+  let p2_y = fn(ff : Double) -> Double { pad_t + (1.0 - ff) * ph }
+
+  sb.write_string("  <rect x=\"")
+  sb.write_string(fmt_fixed(x2_off, 1))
+  sb.write_string("\" y=\"")
+  sb.write_string(fmt_fixed(pad_t, 1))
+  sb.write_string("\" width=\"")
+  sb.write_string(fmt_fixed(pw, 1))
+  sb.write_string("\" height=\"")
+  sb.write_string(fmt_fixed(ph, 1))
+  sb.write_string(
+    "\" fill=\"#ffffff\" stroke=\"#cbd5e1\" stroke-width=\"1\"/>\n",
+  )
+  sb.write_string("  <line x1=\"")
+  sb.write_string(fmt_fixed(p2_x(0.0), 1))
+  sb.write_string("\" y1=\"")
+  sb.write_string(fmt_fixed(pad_t, 1))
+  sb.write_string("\" x2=\"")
+  sb.write_string(fmt_fixed(p2_x(0.0), 1))
+  sb.write_string("\" y2=\"")
+  sb.write_string(fmt_fixed(pad_t + ph, 1))
+  sb.write_string(
+    "\" stroke=\"#94a3b8\" stroke-width=\"1\" stroke-dasharray=\"4,3\"/>\n",
+  )
+
+  // Tangential curve (solid blue)
+  sb.write_string("  <polyline points=\"")
+  for s in fc.samples {
+    if s.valid {
+      sb.write_string(fmt_fixed(p2_x(s.tangential_shift_mm), 2))
+      sb.write_char(',')
+      sb.write_string(fmt_fixed(p2_y(s.field_fraction), 2))
+      sb.write_char(' ')
+    }
+  }
+  sb.write_string(
+    "\" fill=\"none\" stroke=\"#2563eb\" stroke-width=\"2.0\"/>\n",
+  )
+
+  // Sagittal curve (dashed red)
+  sb.write_string("  <polyline points=\"")
+  for s in fc.samples {
+    if s.valid {
+      sb.write_string(fmt_fixed(p2_x(s.sagittal_shift_mm), 2))
+      sb.write_char(',')
+      sb.write_string(fmt_fixed(p2_y(s.field_fraction), 2))
+      sb.write_char(' ')
+    }
+  }
+  sb.write_string(
+    "\" fill=\"none\" stroke=\"#dc2626\" stroke-width=\"2.0\" stroke-dasharray=\"5,3\"/>\n",
+  )
+
+  sb.write_string("  <text x=\"")
+  sb.write_string(fmt_fixed(x2_off + pw * 0.5, 1))
+  sb.write_string("\" y=\"")
+  sb.write_string(fmt_fixed(h_f - 10.0, 1))
+  sb.write_string(
+    "\" text-anchor=\"middle\" font-family=\"system-ui,sans-serif\" font-size=\"11\" fill=\"#334155\">Field Curvature (+/-",
+  )
+  sb.write_string(fmt_fixed(fc_span, 3))
+  sb.write_string(" mm) — Solid: T | Dashed: S</text>\n")
+
+  sb.write_string("</svg>\n")
+  sb.to_string()
+}

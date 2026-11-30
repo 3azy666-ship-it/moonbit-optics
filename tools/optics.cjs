@@ -9,17 +9,27 @@ const HELP_TEXT = `moonbit-optics CLI (Pure MoonBit Sequential 3D Optical Ray-Tr
 
 Usage:
   node tools/optics.cjs --help
-  node tools/optics.cjs analyze <lens.zmx>
+  node tools/optics.cjs analyze <lens.zmx|-> [--stdin]
+  node tools/optics.cjs lsa <lens.zmx|-> [--stdin]
+  node tools/optics.cjs field-curves <lens.zmx|-> [--stdin]
+  node tools/optics.cjs encircled-energy <lens.zmx> [field_idx]
+  node tools/optics.cjs transmission <lens.zmx> [--mgf2]
+  node tools/optics.cjs through-focus <lens.zmx> <freq_lpmm> <half_span_mm>
   node tools/optics.cjs tolerance <lens.zmx> [--precision]
+  node tools/optics.cjs mc-tolerance <lens.zmx> [--precision] [trials]
   node tools/optics.cjs optimize <lens.zmx> [target_efl_mm]
   node tools/optics.cjs diff <baseline.zmx> <candidate.zmx> [max_efl_drift_mm] [max_rms_increase_mm]
   node tools/optics.cjs layout <lens.zmx> [output.svg]
   node tools/optics.cjs spot <lens.zmx> [output.svg]
   node tools/optics.cjs report <lens.zmx> [output.html]
 
+Input encoding:
+  Strict UTF-8 (optional single leading UTF-8 BOM accepted). Invalid UTF-8 bytes exit 2.
+  Pass '--stdin' with '-' as input path to stream a .zmx prescription from stdin.
+
 Exit codes:
   0  Solved and physically certified (or diff/render succeeded)
-  2  Usage, file I/O, UTF-8 decoding, or Zemax input/validation error
+  2  Usage, file/stdin/stdout I/O, UTF-8 decoding, or Zemax input/validation error
   3  Optical conservation audit failed or CI regression diff failed
 `;
 
@@ -40,7 +50,25 @@ function loadCore() {
   process.exit(2);
 }
 
-function readUtf8Strict(filePath) {
+function decodeUtf8Strict(raw, label) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(raw);
+  } catch (err) {
+    console.error(`Invalid UTF-8 in ${label}: ${err.message}`);
+    process.exit(2);
+  }
+}
+
+function readInputText(filePath, allowStdin) {
+  if (allowStdin && filePath === "-") {
+    try {
+      const raw = fs.readFileSync(0);
+      return decodeUtf8Strict(raw, "stdin");
+    } catch (err) {
+      console.error(`Failed to read stdin: ${err.message}`);
+      process.exit(2);
+    }
+  }
   let raw;
   try {
     raw = fs.readFileSync(filePath);
@@ -48,12 +76,7 @@ function readUtf8Strict(filePath) {
     console.error(`Failed to read file '${filePath}': ${err.message}`);
     process.exit(2);
   }
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(raw);
-  } catch (err) {
-    console.error(`Invalid UTF-8 in '${filePath}': ${err.message}`);
-    process.exit(2);
-  }
+  return decodeUtf8Strict(raw, `'${filePath}'`);
 }
 
 function writeOut(text, outPath, exitCode) {
@@ -66,33 +89,91 @@ function writeOut(text, outPath, exitCode) {
     }
     process.exit(exitCode);
   } else {
+    process.stdout.on("error", (err) => {
+      console.error(`stdout: ${err.message}`);
+      process.exit(2);
+    });
     process.stdout.write(text, () => process.exit(exitCode));
   }
 }
 
 function main() {
-  const argv = process.argv.slice(2);
-  if (argv.length === 0 || argv.includes("--help") || argv.includes("-h")) {
+  const rawArgv = process.argv.slice(2);
+  if (
+    rawArgv.length === 0 ||
+    (rawArgv.length === 1 && (rawArgv[0] === "--help" || rawArgv[0] === "-h"))
+  ) {
     writeOut(HELP_TEXT, null, 0);
     return;
   }
-  const cmd = argv[0];
+
+  const useStdin = rawArgv.includes("--stdin");
+  const precision = rawArgv.includes("--precision");
+  const mgf2 = rawArgv.includes("--mgf2");
+  const argv = rawArgv.filter(
+    (a) => a !== "--stdin" && a !== "--precision" && a !== "--mgf2"
+  );
+
   if (argv.length < 2) {
-    console.error(`Missing .zmx path for command '${cmd}'. Use --help.`);
+    console.error("Missing command or .zmx path. Use --help.");
     process.exit(2);
   }
 
+  const cmd = argv[0];
   const core = loadCore();
-  const zmxText = readUtf8Strict(argv[1]);
+  const zmxText = readInputText(argv[1], useStdin);
 
   if (cmd === "analyze") {
     const resStr = core.analyze_zmx_json(zmxText);
     const parsed = JSON.parse(resStr);
     const code = !parsed.ok ? 2 : parsed.snapshot.audit.certified ? 0 : 3;
     writeOut(resStr + "\n", null, code);
+  } else if (cmd === "lsa") {
+    const resStr = core.lsa_zmx_json(zmxText);
+    const parsed = JSON.parse(resStr);
+    writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
+  } else if (cmd === "field-curves") {
+    const resStr = core.field_curves_zmx_json(zmxText);
+    const parsed = JSON.parse(resStr);
+    writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
+  } else if (cmd === "encircled-energy") {
+    const fidx = argv.length >= 3 ? Number(argv[2]) : 0;
+    if (!Number.isInteger(fidx) || fidx < 0) {
+      console.error("field_idx must be a non-negative integer");
+      process.exit(2);
+    }
+    const resStr = core.encircled_energy_zmx_json(zmxText, fidx);
+    const parsed = JSON.parse(resStr);
+    writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
+  } else if (cmd === "transmission") {
+    const resStr = core.transmission_zmx_json(zmxText, mgf2);
+    const parsed = JSON.parse(resStr);
+    writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
+  } else if (cmd === "through-focus") {
+    if (argv.length < 4) {
+      console.error("Usage: through-focus <lens.zmx> <freq_lpmm> <half_span_mm>");
+      process.exit(2);
+    }
+    const freq = Number(argv[2]);
+    const span = Number(argv[3]);
+    if (!Number.isFinite(freq) || freq <= 0 || !Number.isFinite(span) || span <= 0) {
+      console.error("freq_lpmm and half_span_mm must be positive finite numbers");
+      process.exit(2);
+    }
+    const resStr = core.through_focus_zmx_json(zmxText, freq, span);
+    const parsed = JSON.parse(resStr);
+    writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
   } else if (cmd === "tolerance") {
-    const precision = argv.includes("--precision");
     const resStr = core.tolerance_zmx_json(zmxText, precision);
+    const parsed = JSON.parse(resStr);
+    writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
+  } else if (cmd === "mc-tolerance") {
+    const trials = argv.length >= 3 ? Number(argv[2]) : 40;
+    if (!Number.isInteger(trials) || trials < 5) {
+      console.error("trials must be an integer >= 5");
+      process.exit(2);
+    }
+    const resStr = core.mc_tolerance_zmx_json(zmxText, precision, trials);
     const parsed = JSON.parse(resStr);
     writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
   } else if (cmd === "optimize") {
@@ -109,7 +190,7 @@ function main() {
       console.error("Usage: diff <baseline.zmx> <candidate.zmx> [max_efl_drift_mm] [max_rms_increase_mm]");
       process.exit(2);
     }
-    const candText = readUtf8Strict(argv[2]);
+    const candText = readInputText(argv[2], false);
     const maxEfl = argv.length >= 4 ? Number(argv[3]) : 0.5;
     const maxRms = argv.length >= 5 ? Number(argv[4]) : 0.005;
     const resStr = core.diff_zmx_json(zmxText, candText, maxEfl, maxRms);

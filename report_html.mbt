@@ -14,6 +14,21 @@ pub fn render_report_html(
   let layout_svg = render_layout_svg(sys)
   let spot_svg = render_spot_svg(sys, snap.spot)
   let mtf_svg = render_mtf_svg(sys, snap.mtf_on_axis)
+  let aber_svg_opt = match (sys.compute_lsa(), sys.compute_field_curves()) {
+    (Ok(lsa), Ok(fc)) => Some(render_aberration_curves_svg(sys, lsa, fc))
+    _ => None
+  }
+  let ee_opt = match sys.compute_encircled_energy(0, fft_size=64) {
+    Ok(v) => Some(v)
+    Err(_) => None
+  }
+  let ri_opt = match
+    sys.compute_relative_illumination(
+      coating=SingleLayerMgF2(sys.primary_wavelength_um()),
+    ) {
+    Ok(v) => Some(v)
+    Err(_) => None
+  }
   let tol_opt = match tol_spec {
     Some(ts) =>
       match sys.run_tolerance_analysis(ts) {
@@ -126,7 +141,45 @@ pub fn render_report_html(
     "<div class=\"card\"><h2>Diffraction MTF (2D Radix-2 FFT)</h2>\n",
   )
   sb.write_string(mtf_svg)
+  match ee_opt {
+    Some(ee) => {
+      sb.write_string(
+        "<p style=\"font-size:13px;color:#475569;margin-top:10px\">Diffraction Encircled Energy (On-Axis): Airy Radius = <b>",
+      )
+      sb.write_string(fmt_fixed(ee.airy_radius_um, 2))
+      sb.write_string(" um</b> | EE50 = <b>")
+      sb.write_string(fmt_fixed(ee.ee50_radius_um, 2))
+      sb.write_string(" um</b> | EE80 = <b>")
+      sb.write_string(fmt_fixed(ee.ee80_radius_um, 2))
+      sb.write_string(" um</b> | EE90 = <b>")
+      sb.write_string(fmt_fixed(ee.ee90_radius_um, 2))
+      sb.write_string(" um</b>")
+      match ri_opt {
+        Some(ri) => {
+          sb.write_string(" | MgF2 AR On-Axis Transmission = <b>")
+          sb.write_string(fmt_fixed(ri.on_axis_transmittance * 100.0, 2))
+          sb.write_string("%</b> (Min RI = ")
+          sb.write_string(fmt_fixed(ri.min_relative_illumination * 100.0, 1))
+          sb.write_string("%)")
+        }
+        None => ()
+      }
+      sb.write_string("</p>\n")
+    }
+    None => ()
+  }
   sb.write_string("</div>\n")
+
+  match aber_svg_opt {
+    Some(svg_ab) => {
+      sb.write_string(
+        "<div class=\"card\"><h2>Longitudinal Spherical Aberration &amp; Astigmatic Field Curvature</h2>\n",
+      )
+      sb.write_string(svg_ab)
+      sb.write_string("</div>\n")
+    }
+    None => ()
+  }
 
   // Optical Prescription Table
   sb.write_string(

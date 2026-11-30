@@ -57,8 +57,8 @@ jobs:
           moon build --target wasm-gc --release --deny-warn
           moon build --target native --release --deny-warn
 
-      - name: Verify Mooncakes package archive
-        run: moon package --list
+      - name: Verify Mooncakes package archive and hygiene
+        run: python3 tools/ci_package_check.py
 
       - name: Execute runnable CLI examples across backends
         run: |
