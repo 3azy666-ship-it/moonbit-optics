@@ -399,6 +399,27 @@ pub fn LensSystem::paraxial_analysis(
 }
 
 ///|
+/// Return a new `LensSystem` whose final optical thickness (back focal distance) is solved
+/// analytically to place the image plane at exact paraxial marginal focus (`paraxial_focus_shift == 0`).
+pub fn LensSystem::solve_paraxial_focus(
+  self : LensSystem,
+  wavelength_um? : Double,
+) -> Result[LensSystem, OpticsError] {
+  let parax = match self.paraxial_analysis(wavelength_um?) {
+    Ok(p) => p
+    Err(e) => return Err(e)
+  }
+  let last_opt = self.surfaces.length() - 2
+  let surfs = self.surfaces.copy()
+  let s = surfs[last_opt]
+  surfs[last_opt] = {
+    ..s,
+    thickness: s.thickness + parax.paraxial_focus_shift,
+  }
+  Ok({ ..self, surfaces: surfs, })
+}
+
+///|
 /// Return the paraxial marginal ray height on the aperture stop surface (in mm).
 pub fn LensSystem::paraxial_stop_radius(
   self : LensSystem,

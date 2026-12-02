@@ -40,10 +40,15 @@ pub fn LensSystem::compute_spot_diagram(
   self : LensSystem,
   rings~ : Int32 = 5,
 ) -> Result[SpotReport, OpticsError] {
-  let parax = match self.paraxial_analysis() {
-    Ok(p) => p
-    Err(e) => return Err(e)
+  let ctxs : Array[TraceContext] = []
+  for wspec in self.wavelengths {
+    match self.prepare_trace_context(wavelength_um=wspec.wavelength_um) {
+      Ok(c) => ctxs.push(c)
+      Err(e) => return Err(e)
+    }
   }
+  let primary_ctx = ctxs[self.primary_wavelength_idx]
+  let parax = primary_ctx.paraxial()
   let pupil = hexapolar_pupil_grid(rings)
   let lam_primary_mm = self.primary_wavelength_um() * 1.0e-3
   let airy_r = 1.22 * lam_primary_mm * parax.working_f_number
@@ -67,7 +72,7 @@ pub fn LensSystem::compute_spot_diagram(
 
   for f_idx in 0..<self.fields.length() {
     let f = self.fields[f_idx]
-    let chief = match self.trace_ray(f_idx, 0.0, 0.0) {
+    let chief = match primary_ctx.trace_ray(f_idx, 0.0, 0.0) {
       Ok(r) => r
       Err(e) => return Err(e)
     }
@@ -88,10 +93,11 @@ pub fn LensSystem::compute_spot_diagram(
 
     for w_idx in 0..<self.wavelengths.length() {
       let wspec = self.wavelengths[w_idx]
+      let ctx = ctxs[w_idx]
       for p in pupil {
         let (px, py) = p
         traced += 1
-        match self.trace_ray(f_idx, px, py, wavelength_um=wspec.wavelength_um) {
+        match ctx.trace_ray(f_idx, px, py) {
           Ok(res) =>
             if res.failed_surface != -1 || res.tir || res.vignetted {
               vig_count += 1
@@ -260,6 +266,24 @@ pub fn LensSystem::compute_spot_diagram(
 }
 
 ///|
+/// Return a new `LensSystem` with the final optical thickness adjusted by the analytical
+/// minimum-RMS polychromatic best-focus shift (`compute_spot_diagram().best_focus_shift_mm`).
+pub fn LensSystem::solve_best_focus(
+  self : LensSystem,
+  rings~ : Int32 = 5,
+) -> Result[LensSystem, OpticsError] {
+  let spot = match self.compute_spot_diagram(rings~) {
+    Ok(s) => s
+    Err(e) => return Err(e)
+  }
+  let last_opt = self.surfaces.length() - 2
+  let surfs = self.surfaces.copy()
+  let s = surfs[last_opt]
+  surfs[last_opt] = { ..s, thickness: s.thickness + spot.best_focus_shift_mm, }
+  Ok({ ..self, surfaces: surfs, })
+}
+
+///|
 /// Compute Tangential (py sweep) and Sagittal (px sweep) transverse ray aberration fans
 /// relative to the chief ray intercept for a given field and wavelength.
 pub fn LensSystem::compute_ray_fan(
@@ -276,7 +300,11 @@ pub fn LensSystem::compute_ray_fan(
     return Err(ValidationError(0, "wavelength index out of bounds"))
   }
   let lam = self.wavelengths[w_idx].wavelength_um
-  let chief = match self.trace_ray(field_idx, 0.0, 0.0, wavelength_um=lam) {
+  let ctx = match self.prepare_trace_context(wavelength_um=lam) {
+    Ok(c) => c
+    Err(e) => return Err(e)
+  }
+  let chief = match ctx.trace_ray(field_idx, 0.0, 0.0) {
     Ok(r) => r
     Err(e) => return Err(e)
   }
@@ -287,7 +315,7 @@ pub fn LensSystem::compute_ray_fan(
 
   for i in 0..<n {
     let p = -1.0 + 2.0 * i.to_double() / (n - 1).to_double()
-    match self.trace_ray(field_idx, 0.0, p, wavelength_um=lam) {
+    match ctx.trace_ray(field_idx, 0.0, p) {
       Ok(r) =>
         if r.failed_surface == -1 && !r.tir && !r.vignetted {
           let ab = r.image_y - chief.image_y
@@ -300,7 +328,7 @@ pub fn LensSystem::compute_ray_fan(
         }
       Err(_) => tang.push({ pupil_coord: p, aberration_mm: 0.0, valid: false, })
     }
-    match self.trace_ray(field_idx, p, 0.0, wavelength_um=lam) {
+    match ctx.trace_ray(field_idx, p, 0.0) {
       Ok(r) =>
         if r.failed_surface == -1 && !r.tir && !r.vignetted {
           let ab = r.image_x - chief.image_x
@@ -411,20 +439,14 @@ pub fn LensSystem::compute_wavefront(
   wavelength_um? : Double,
   grid_size~ : Int32 = 21,
 ) -> Result[WavefrontReport, OpticsError] {
-  let lam = match wavelength_um {
-    Some(v) => v
-    None => self.primary_wavelength_um()
-  }
-  let parax = match self.paraxial_analysis(wavelength_um=lam) {
-    Ok(p) => p
+  let ctx = match self.prepare_trace_context(wavelength_um?) {
+    Ok(c) => c
     Err(e) => return Err(e)
   }
-  let pos_idx = match positive_indices(self, lam) {
-    Ok(v) => v
-    Err(e) => return Err(e)
-  }
-  let n_img_pos = pos_idx[self.surfaces.length() - 2]
-  let chief = match self.trace_ray(field_idx, 0.0, 0.0, wavelength_um=lam) {
+  let lam = ctx.wavelength_um()
+  let parax = ctx.paraxial()
+  let n_img_pos = ctx.pos_indices[self.surfaces.length() - 2]
+  let chief = match ctx.trace_ray(field_idx, 0.0, 0.0) {
     Ok(r) => r
     Err(e) => return Err(e)
   }
@@ -444,7 +466,7 @@ pub fn LensSystem::compute_wavefront(
       if px * px + py * py > 1.0 {
         continue
       }
-      match self.trace_ray(field_idx, px, py, wavelength_um=lam) {
+      match ctx.trace_ray(field_idx, px, py) {
         Ok(tr) =>
           if tr.failed_surface == -1 && !tr.tir && !tr.vignetted {
             let opd = compute_ray_opd_waves(
@@ -627,20 +649,14 @@ pub fn LensSystem::compute_mtf(
   wavelength_um? : Double,
   fft_size~ : Int32 = 64,
 ) -> Result[MtfResult, OpticsError] {
-  let lam = match wavelength_um {
-    Some(v) => v
-    None => self.primary_wavelength_um()
-  }
-  let parax = match self.paraxial_analysis(wavelength_um=lam) {
-    Ok(p) => p
+  let ctx = match self.prepare_trace_context(wavelength_um?) {
+    Ok(c) => c
     Err(e) => return Err(e)
   }
-  let pos_idx = match positive_indices(self, lam) {
-    Ok(v) => v
-    Err(e) => return Err(e)
-  }
-  let n_img_pos = pos_idx[self.surfaces.length() - 2]
-  let chief = match self.trace_ray(field_idx, 0.0, 0.0, wavelength_um=lam) {
+  let lam = ctx.wavelength_um()
+  let parax = ctx.paraxial()
+  let n_img_pos = ctx.pos_indices[self.surfaces.length() - 2]
+  let chief = match ctx.trace_ray(field_idx, 0.0, 0.0) {
     Ok(r) => r
     Err(e) => return Err(e)
   }
@@ -672,7 +688,7 @@ pub fn LensSystem::compute_mtf(
       if px * px + py * py > 1.0 {
         continue
       }
-      match self.trace_ray(field_idx, px, py, wavelength_um=lam) {
+      match ctx.trace_ray(field_idx, px, py) {
         Ok(tr) =>
           if tr.failed_surface == -1 && !tr.tir && !tr.vignetted {
             let opd = compute_ray_opd_waves(
@@ -778,6 +794,290 @@ pub fn LensSystem::compute_mtf(
     cutoff_freq_lpmm: cutoff,
     strehl_psf,
     parseval_rel_err,
+    mtf_at_30_lpmm_t: interpolate_mtf_at(curve, 30.0, true),
+    mtf_at_30_lpmm_s: interpolate_mtf_at(curve, 30.0, false),
+    mtf_at_50_lpmm_t: interpolate_mtf_at(curve, 50.0, true),
+    mtf_at_50_lpmm_s: interpolate_mtf_at(curve, 50.0, false),
+    curve,
+  })
+}
+
+///|
+priv struct MonoOtfSlice {
+  weight : Double
+  cutoff_lpmm : Double
+  strehl_psf : Double
+  chief_x_mm : Double
+  chief_y_mm : Double
+  otf_t_re : Array[Double]
+  otf_t_im : Array[Double]
+  otf_s_re : Array[Double]
+  otf_s_im : Array[Double]
+}
+
+///|
+fn interpolate_complex_otf(
+  re : Array[Double],
+  im : Array[Double],
+  cutoff : Double,
+  freq : Double,
+) -> (Double, Double) {
+  let max_bin = re.length() - 1
+  if max_bin <= 0 || cutoff <= 1.0e-15 || freq >= cutoff {
+    return (0.0, 0.0)
+  }
+  if freq <= 0.0 {
+    return (re[0], im[0])
+  }
+  let pos = freq / cutoff * max_bin.to_double()
+  let lo = pos.floor().to_int()
+  if lo >= max_bin {
+    return (re[max_bin], im[max_bin])
+  }
+  let hi = lo + 1
+  let frac = pos - lo.to_double()
+  (re[lo] + frac * (re[hi] - re[lo]), im[lo] + frac * (im[hi] - im[lo]))
+}
+
+///|
+/// Compute Polychromatic Diffraction MTF across all declared wavelength channels by exact
+/// Fourier-optics weighted superposition of monochromatic complex OTFs on a unified physical
+/// spatial-frequency grid, incorporating lateral chromatic aberration linear phase shifts
+/// `exp(-i * 2 * pi * f * delta_chief_mm)` relative to the primary wavelength chief ray.
+pub fn LensSystem::compute_polychromatic_mtf(
+  self : LensSystem,
+  field_idx : Int32,
+  fft_size~ : Int32 = 64,
+) -> Result[MtfResult, OpticsError] {
+  match self.validate() {
+    Ok(_) => ()
+    Err(e) => return Err(e)
+  }
+  if self.wavelengths.length() == 1 {
+    return self.compute_mtf(field_idx, fft_size~)
+  }
+
+  let mut n : Int32 = 32
+  while n < fft_size && n < 256 {
+    n = n * 2
+  }
+  let pupil_rad_pix = n.to_double() * 0.25
+  let half_n = n.to_double() * 0.5
+  let max_bin = n / 2
+  let two_pi = 2.0 * @math.PI
+
+  let slices : Array[MonoOtfSlice] = []
+  let mut sum_w = 0.0
+  let mut max_cutoff = 0.0
+  let mut max_parseval = 0.0
+  let mut ref_cx = 0.0
+  let mut ref_cy = 0.0
+
+  for w_idx in 0..<self.wavelengths.length() {
+    let wspec = self.wavelengths[w_idx]
+    let lam = wspec.wavelength_um
+    let ctx = match self.prepare_trace_context(wavelength_um=lam) {
+      Ok(c) => c
+      Err(e) => return Err(e)
+    }
+    let parax = ctx.paraxial()
+    let n_img_pos = ctx.pos_indices[self.surfaces.length() - 2]
+    let chief = match ctx.trace_ray(field_idx, 0.0, 0.0) {
+      Ok(r) => r
+      Err(e) => return Err(e)
+    }
+    if chief.failed_surface != -1 || chief.tir {
+      return Err(RayTraceFailure(chief.failed_surface, "chief ray failed"))
+    }
+    if w_idx == self.primary_wavelength_idx {
+      ref_cx = chief.image_x
+      ref_cy = chief.image_y
+    }
+
+    let valid_mask = Array::make(n * n, false)
+    let opd_grid = Array::make(n * n, 0.0)
+    let mut count_valid : Int32 = 0
+    let mut sum_opd = 0.0
+    for r in 0..<n {
+      let py = (r.to_double() + 0.5 - half_n) / pupil_rad_pix
+      if py.abs() > 1.0 {
+        continue
+      }
+      for c in 0..<n {
+        let px = (c.to_double() + 0.5 - half_n) / pupil_rad_pix
+        if px * px + py * py > 1.0 {
+          continue
+        }
+        match ctx.trace_ray(field_idx, px, py) {
+          Ok(tr) =>
+            if tr.failed_surface == -1 && !tr.tir && !tr.vignetted {
+              let opd = compute_ray_opd_waves(
+                chief,
+                tr,
+                parax.exp_z,
+                n_img_pos,
+                lam,
+              )
+              let idx = r * n + c
+              valid_mask[idx] = true
+              opd_grid[idx] = opd
+              count_valid += 1
+              sum_opd += opd
+            }
+          Err(_) => ()
+        }
+      }
+    }
+    if count_valid == 0 {
+      return Err(
+        NumericalError(
+          "polychromatic_mtf",
+          "no unvignetted pupil pixels at wavelength " + lam.to_string(),
+        ),
+      )
+    }
+    let mean_opd = sum_opd / count_valid.to_double()
+    let re = Array::make(n * n, 0.0)
+    let im = Array::make(n * n, 0.0)
+    for idx in 0..<(n * n) {
+      if valid_mask[idx] {
+        let phase = two_pi * (opd_grid[idx] - mean_opd)
+        re[idx] = @math.cos(phase)
+        im[idx] = @math.sin(phase)
+      }
+    }
+    let pupil_energy = count_valid.to_double()
+    fft_2d_inplace(n, re, im, false)
+    let psf_re = Array::make(n * n, 0.0)
+    let psf_im = Array::make(n * n, 0.0)
+    let mut psf_sum = 0.0
+    let mut psf_peak = 0.0
+    for idx in 0..<(n * n) {
+      let val = re[idx] * re[idx] + im[idx] * im[idx]
+      psf_re[idx] = val
+      psf_sum += val
+      if val > psf_peak {
+        psf_peak = val
+      }
+    }
+    let n2 = (n * n).to_double()
+    let parseval_err = (psf_sum / n2 - pupil_energy).abs() / pupil_energy
+    if parseval_err > max_parseval {
+      max_parseval = parseval_err
+    }
+    let ideal_peak = pupil_energy * pupil_energy
+    let strehl_k = if ideal_peak > 0.0 { psf_peak / ideal_peak } else { 0.0 }
+
+    fft_2d_inplace(n, psf_re, psf_im, true)
+    let dc = psf_re[0]
+    if dc.abs() < 1.0e-30 {
+      return Err(NumericalError("polychromatic_mtf", "zero OTF DC energy"))
+    }
+    let inv_dc = 1.0 / dc
+    let otf_t_re = Array::make(max_bin + 1, 0.0)
+    let otf_t_im = Array::make(max_bin + 1, 0.0)
+    let otf_s_re = Array::make(max_bin + 1, 0.0)
+    let otf_s_im = Array::make(max_bin + 1, 0.0)
+    for k in 0..<=max_bin {
+      let t_idx = k * n
+      otf_t_re[k] = psf_re[t_idx] * inv_dc
+      otf_t_im[k] = psf_im[t_idx] * inv_dc
+      otf_s_re[k] = psf_re[k] * inv_dc
+      otf_s_im[k] = psf_im[k] * inv_dc
+    }
+    let cutoff_k = 1.0 / (lam * 1.0e-3 * parax.working_f_number)
+    if cutoff_k > max_cutoff {
+      max_cutoff = cutoff_k
+    }
+    sum_w += wspec.weight
+    slices.push({
+      weight: wspec.weight,
+      cutoff_lpmm: cutoff_k,
+      strehl_psf: strehl_k,
+      chief_x_mm: chief.image_x,
+      chief_y_mm: chief.image_y,
+      otf_t_re,
+      otf_t_im,
+      otf_s_re,
+      otf_s_im,
+    })
+  }
+
+  let mut weighted_strehl = 0.0
+  for sl in slices {
+    weighted_strehl += sl.weight * sl.strehl_psf
+  }
+  weighted_strehl /= sum_w
+
+  let curve : Array[MtfPoint] = []
+  for b in 0..<=max_bin {
+    let freq = b.to_double() / max_bin.to_double() * max_cutoff
+    let mut sum_t_re = 0.0
+    let mut sum_t_im = 0.0
+    let mut sum_s_re = 0.0
+    let mut sum_s_im = 0.0
+    let mut sum_dl = 0.0
+
+    for sl in slices {
+      if freq < sl.cutoff_lpmm {
+        let (tr, ti) = interpolate_complex_otf(
+          sl.otf_t_re,
+          sl.otf_t_im,
+          sl.cutoff_lpmm,
+          freq,
+        )
+        let (sr, si) = interpolate_complex_otf(
+          sl.otf_s_re,
+          sl.otf_s_im,
+          sl.cutoff_lpmm,
+          freq,
+        )
+        // Exact lateral-color Fourier shift theorem factor exp(-i * 2*pi * f * d_chief)
+        let dcy = sl.chief_y_mm - ref_cy
+        let dcx = sl.chief_x_mm - ref_cx
+        let phi_t = -two_pi * freq * dcy
+        let phi_s = -two_pi * freq * dcx
+        let ct = @math.cos(phi_t)
+        let st = @math.sin(phi_t)
+        let cs = @math.cos(phi_s)
+        let ss = @math.sin(phi_s)
+        sum_t_re += sl.weight * (tr * ct - ti * st)
+        sum_t_im += sl.weight * (tr * st + ti * ct)
+        sum_s_re += sl.weight * (sr * cs - si * ss)
+        sum_s_im += sl.weight * (sr * ss + si * cs)
+        sum_dl += sl.weight * diffraction_limited_mtf(freq / sl.cutoff_lpmm)
+      }
+    }
+    let mt_raw = (sum_t_re * sum_t_re + sum_t_im * sum_t_im).sqrt() / sum_w
+    let ms_raw = (sum_s_re * sum_s_re + sum_s_im * sum_s_im).sqrt() / sum_w
+    let dl = sum_dl / sum_w
+    curve.push({
+      freq_lpmm: freq,
+      mtf_tangential: if mt_raw > 1.0 {
+        1.0
+      } else {
+        mt_raw
+      },
+      mtf_sagittal: if ms_raw > 1.0 {
+        1.0
+      } else {
+        ms_raw
+      },
+      mtf_diffraction_limit: if dl > 1.0 {
+        1.0
+      } else {
+        dl
+      },
+    })
+  }
+
+  Ok({
+    field_idx,
+    wavelength_um: self.primary_wavelength_um(),
+    fft_size: n,
+    cutoff_freq_lpmm: max_cutoff,
+    strehl_psf: weighted_strehl,
+    parseval_rel_err: max_parseval,
     mtf_at_30_lpmm_t: interpolate_mtf_at(curve, 30.0, true),
     mtf_at_30_lpmm_s: interpolate_mtf_at(curve, 30.0, false),
     mtf_at_50_lpmm_t: interpolate_mtf_at(curve, 50.0, true),

@@ -38,6 +38,11 @@ fn get_opt_var_value(sys : LensSystem, v : OptimizationVariable) -> Double {
         Standard => 0.0
         EvenAsphere(_, _, a8, _) => a8
       }
+    AsphereA10(i) =>
+      match sys.surfaces[i].surface_type {
+        Standard => 0.0
+        EvenAsphere(_, _, _, a10) => a10
+      }
   }
 }
 
@@ -50,6 +55,7 @@ fn opt_var_step(v : OptimizationVariable) -> Double {
     AsphereA4(_) => 1.0e-7
     AsphereA6(_) => 1.0e-9
     AsphereA8(_) => 1.0e-11
+    AsphereA10(_) => 1.0e-13
   }
 }
 
@@ -103,6 +109,14 @@ pub fn apply_optimization_variables(
         }
         new_surfs[i] = { ..s, surface_type: st, }
       }
+      AsphereA10(i) => {
+        let s = new_surfs[i]
+        let st : SurfaceType = match s.surface_type {
+          Standard => EvenAsphere(0.0, 0.0, 0.0, val)
+          EvenAsphere(a4, a6, a8, _) => EvenAsphere(a4, a6, a8, val)
+        }
+        new_surfs[i] = { ..s, surface_type: st, }
+      }
     }
   }
   { ..sys, surfaces: new_surfs, }
@@ -116,10 +130,14 @@ fn eval_merit_residuals(
   cfg : OptimizationConfig,
   pupil : Array[(Double, Double)],
 ) -> Result[(Array[Double], Double, Double, Double), OpticsError] {
-  let parax = match sys.paraxial_analysis() {
-    Ok(p) => p
-    Err(e) => return Err(e)
+  let ctxs : Array[TraceContext] = []
+  for wspec in sys.wavelengths {
+    match sys.prepare_trace_context(wavelength_um=wspec.wavelength_um) {
+      Ok(c) => ctxs.push(c)
+      Err(e) => return Err(e)
+    }
   }
+  let parax = ctxs[sys.primary_wavelength_idx].paraxial()
   let residuals : Array[Double] = []
   let mut sum_rms = 0.0
 
@@ -131,17 +149,12 @@ fn eval_merit_residuals(
     let mut sum_wx = 0.0
     let mut sum_wy = 0.0
 
-    for wspec in sys.wavelengths {
+    for w_idx in 0..<sys.wavelengths.length() {
+      let wspec = sys.wavelengths[w_idx]
+      let ctx = ctxs[w_idx]
       for p in pupil {
         let (px, py) = p
-        match
-          sys.trace_ray(
-            f_idx,
-            px,
-            py,
-            wavelength_um=wspec.wavelength_um,
-            check_aperture=false,
-          ) {
+        match ctx.trace_ray(f_idx, px, py, check_aperture=false) {
           Ok(tr) =>
             if tr.failed_surface == -1 && !tr.tir {
               xs.push(tr.image_x)
@@ -267,7 +280,8 @@ pub fn LensSystem::optimize_dls(
       | Conic(i)
       | AsphereA4(i)
       | AsphereA6(i)
-      | AsphereA8(i) => i
+      | AsphereA8(i)
+      | AsphereA10(i) => i
     }
     if idx <= 0 || idx >= n_surf - 1 {
       return Err(

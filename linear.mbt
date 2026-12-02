@@ -1,6 +1,6 @@
 ///|
-/// Solve dense linear system `A * x = b` of dimension `n x n` using Gaussian elimination
-/// with scaled partial pivoting and one step of iterative residual refinement.
+/// Solve dense linear system `A * x = b` of dimension `n x n` using PA = LU
+/// factorization with scaled partial pivoting and one step of iterative residual refinement.
 /// `a` is row-major length `n * n`; `b` has length `n`. Inputs are not mutated.
 pub fn solve_linear_system(
   n : Int32,
@@ -12,10 +12,10 @@ pub fn solve_linear_system(
     return Ok([])
   }
   let mat = Array::make(n * n, 0.0)
-  let rhs = Array::make(n, 0.0)
   let scale = Array::make(n, 0.0)
+  let perm = Array::make(n, 0)
   for i in 0..<n {
-    rhs[i] = b[i]
+    perm[i] = i
     let mut row_max = 0.0
     let base = i * n
     for j in 0..<n {
@@ -34,6 +34,7 @@ pub fn solve_linear_system(
     scale[i] = row_max
   }
 
+  // Compact in-place Doolittle PA = LU factorization (L multipliers stored below diagonal)
   for k in 0..<n {
     let mut piv = k
     let mut best_ratio = -1.0
@@ -52,49 +53,112 @@ pub fn solve_linear_system(
     if piv != k {
       let bk = k * n
       let bp = piv * n
-      for j in k..<n {
+      for j in 0..<n {
         let tmp = mat[bk + j]
         mat[bk + j] = mat[bp + j]
         mat[bp + j] = tmp
       }
-      let tr = rhs[k]
-      rhs[k] = rhs[piv]
-      rhs[piv] = tr
+      let tp = perm[k]
+      perm[k] = perm[piv]
+      perm[piv] = tp
       let ts = scale[k]
       scale[k] = scale[piv]
       scale[piv] = ts
     }
     let pivot_val = mat[k * n + k]
+    let bk = k * n
     for i in (k + 1)..<n {
-      let factor = mat[i * n + k] / pivot_val
+      let bi = i * n
+      let factor = mat[bi + k] / pivot_val
+      mat[bi + k] = factor
       if factor != 0.0 {
-        mat[i * n + k] = 0.0
-        let bi = i * n
-        let bk = k * n
         for j in (k + 1)..<n {
           mat[bi + j] -= factor * mat[bk + j]
         }
-        rhs[i] -= factor * rhs[k]
       }
     }
   }
 
-  let x = Array::make(n, 0.0)
-  let mut idx = n - 1
-  while idx >= 0 {
-    let mut sum = rhs[idx]
-    let bi = idx * n
-    for j in (idx + 1)..<n {
-      sum -= mat[bi + j] * x[j]
+  let lu_solve = fn(
+    rhs_in : Array[Double],
+  ) -> Result[Array[Double], OpticsError] {
+    let y = Array::make(n, 0.0)
+    for i in 0..<n {
+      let mut sum = rhs_in[perm[i]]
+      let bi = i * n
+      for j in 0..<i {
+        sum -= mat[bi + j] * y[j]
+      }
+      y[i] = sum
     }
-    let val = sum / mat[bi + idx]
-    if !val.is_finite() {
-      return Err(
-        NumericalError(stage, "non-finite solution entry at " + idx.to_string()),
-      )
+    let sol = Array::make(n, 0.0)
+    let mut idx = n - 1
+    while idx >= 0 {
+      let mut sum = y[idx]
+      let bi = idx * n
+      for j in (idx + 1)..<n {
+        sum -= mat[bi + j] * sol[j]
+      }
+      let val = sum / mat[bi + idx]
+      if !val.is_finite() {
+        return Err(
+          NumericalError(
+            stage,
+            "non-finite solution entry at " + idx.to_string(),
+          ),
+        )
+      }
+      sol[idx] = val
+      idx -= 1
     }
-    x[idx] = val
-    idx -= 1
+    Ok(sol)
+  }
+
+  let x = match lu_solve(b) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+
+  // One step of iterative residual refinement: r = b - A*x, solve A*dx = r, accept if residual decreases
+  let res = Array::make(n, 0.0)
+  let mut max_res = 0.0
+  for i in 0..<n {
+    let mut ax = 0.0
+    let bi = i * n
+    for j in 0..<n {
+      ax += a[bi + j] * x[j]
+    }
+    let ri = b[i] - ax
+    res[i] = ri
+    if ri.abs() > max_res {
+      max_res = ri.abs()
+    }
+  }
+  if max_res > 0.0 {
+    match lu_solve(res) {
+      Ok(dx) => {
+        let x_ref = Array::make(n, 0.0)
+        for i in 0..<n {
+          x_ref[i] = x[i] + dx[i]
+        }
+        let mut max_res_ref = 0.0
+        for i in 0..<n {
+          let mut ax = 0.0
+          let bi = i * n
+          for j in 0..<n {
+            ax += a[bi + j] * x_ref[j]
+          }
+          let ri = (b[i] - ax).abs()
+          if ri > max_res_ref {
+            max_res_ref = ri
+          }
+        }
+        if max_res_ref < max_res {
+          return Ok(x_ref)
+        }
+      }
+      Err(_) => ()
+    }
   }
   Ok(x)
 }

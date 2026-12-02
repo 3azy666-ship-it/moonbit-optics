@@ -13,10 +13,15 @@ pub fn LensSystem::audit_system(
     Ok(_) => ()
     Err(e) => return Err(e)
   }
-  let parax = match self.paraxial_analysis() {
-    Ok(p) => p
-    Err(e) => return Err(e)
+  let ctxs : Array[TraceContext] = []
+  for w in self.wavelengths {
+    match self.prepare_trace_context(wavelength_um=w.wavelength_um) {
+      Ok(c) => ctxs.push(c)
+      Err(e) => return Err(e)
+    }
   }
+  let primary_ctx = ctxs[self.primary_wavelength_idx]
+  let parax = primary_ctx.paraxial()
   let mtf = match self.compute_mtf(0, fft_size=32) {
     Ok(m) => m
     Err(e) => return Err(e)
@@ -39,17 +44,18 @@ pub fn LensSystem::audit_system(
   let mut audited : Int32 = 0
 
   for f_idx in 0..<self.fields.length() {
-    for w in self.wavelengths {
+    for w_idx in 0..<self.wavelengths.length() {
+      let ctx = ctxs[w_idx]
       for p in sample_pupils {
         let (px, py) = p
-        match self.trace_ray(f_idx, px, py, wavelength_um=w.wavelength_um) {
+        match ctx.trace_ray(f_idx, px, py) {
           Ok(tr) =>
             if tr.failed_surface == -1 && !tr.tir {
               audited += 1
               if tr.max_snell_residual > max_snell {
                 max_snell = tr.max_snell_residual
               }
-              match self.verify_ray_reversibility(tr) {
+              match ctx.verify_ray_reversibility(tr) {
                 Ok((pe, de)) => {
                   if pe > max_rev_pos {
                     max_rev_pos = pe
@@ -71,10 +77,9 @@ pub fn LensSystem::audit_system(
   let lam = self.primary_wavelength_um()
   let eps_y = 1.0e-5 * (0.5 * parax.enp_diameter)
   let tiny_tr = match
-    self.trace_ray_from(
+    primary_ctx.trace_ray_from(
       Vec3::new(0.0, eps_y, -1.0),
       Vec3::new(0.0, 0.0, 1.0),
-      lam,
       0,
       0.0,
       1.0e-5,

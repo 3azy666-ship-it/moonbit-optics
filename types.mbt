@@ -427,6 +427,7 @@ pub(all) enum OptimizationVariable {
   AsphereA4(Int32)
   AsphereA6(Int32)
   AsphereA8(Int32)
+  AsphereA10(Int32)
 }
 
 ///|
@@ -611,6 +612,9 @@ pub(all) enum CoatingModel {
   Uncoated
   /// Quarter-wave MgF2 (n ~ 1.38) single-layer anti-reflection coating centered at `ref_wavelength_um`.
   SingleLayerMgF2(Double)
+  /// Exact Abeles 2x2 transfer-matrix dielectric multilayer stack specified from air side toward
+  /// substrate as `(refractive_index, physical_thickness_um)` pairs (auto-reversed on glass-to-air exit).
+  MultiLayer(Array[(Double, Double)])
   /// Idealized constant surface reflectance (e.g. 0.98 for protected aluminum mirror or 0.005 broadband AR).
   FixedReflectance(Double)
 }
@@ -716,4 +720,45 @@ pub(all) struct MonteCarloToleranceReport {
   max_rms_mm : Double
   spec_limit_rms_mm : Double
   pass_yield_pct : Double
+}
+
+///|
+/// Input laser Gaussian beam specification for paraxial ABCD complex `q`-parameter propagation.
+/// `waist_z_mm` is the input waist location relative to surface 1 vertex (`z = 0`, negative = before lens).
+#derive(Debug, Eq, ToJson)
+pub(all) struct GaussianBeamInput {
+  waist_radius_mm : Double
+  waist_z_mm : Double
+  wavelength_um : Double
+  m2 : Double
+}
+
+///|
+/// Per-surface Gaussian laser beam metrics computed via unimodular ABCD complex `q` propagation.
+#derive(Debug, Eq, ToJson)
+pub(all) struct GaussianBeamSurface {
+  surface_index : Int32
+  z_mm : Double
+  beam_radius_mm : Double
+  wavefront_radius_mm : Double
+  gouy_phase_rad : Double
+  aperture_clip_ratio : Double
+}
+
+///|
+/// Complete Gaussian laser beam propagation report with beam parameter product conservation check.
+#derive(Debug, Eq, ToJson)
+pub(all) struct GaussianBeamReport {
+  wavelength_um : Double
+  m2 : Double
+  input_waist_mm : Double
+  input_rayleigh_mm : Double
+  output_waist_mm : Double
+  output_waist_z_from_image_mm : Double
+  output_rayleigh_mm : Double
+  output_divergence_mrad : Double
+  image_plane_radius_mm : Double
+  min_clip_ratio : Double
+  bpp_conservation_rel_err : Double
+  surfaces : Array[GaussianBeamSurface]
 }

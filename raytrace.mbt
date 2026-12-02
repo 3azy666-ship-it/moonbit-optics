@@ -283,6 +283,490 @@ pub fn refract_or_reflect_3d(
 }
 
 ///|
+/// Precomputed per-wavelength ray-tracing context caching paraxial pupils,
+/// positive refractive indices, axial surface vertices, and 3x3 tilt rotation matrices.
+/// Reuse across spot diagrams, wavefronts, FFT MTF, tolerancing, and DLS optimization
+/// to avoid redundant per-ray paraxial and dispersion recomputation.
+pub struct TraceContext {
+  sys : LensSystem
+  wavelength_um : Double
+  parax : ParaxialSummary
+  pos_indices : Array[Double]
+  vertex_z : Array[Double]
+  stop_radius : Double
+  has_tilt : Array[Bool]
+  tilt_mats : Array[
+    (Double, Double, Double, Double, Double, Double, Double, Double, Double),
+  ]
+}
+
+///|
+/// Build a reusable `TraceContext` for `wavelength_um` (defaults to primary wavelength).
+pub fn LensSystem::prepare_trace_context(
+  self : LensSystem,
+  wavelength_um? : Double,
+) -> Result[TraceContext, OpticsError] {
+  let lam = match wavelength_um {
+    Some(v) => v
+    None => self.primary_wavelength_um()
+  }
+  let parax = match self.paraxial_analysis(wavelength_um=lam) {
+    Ok(p) => p
+    Err(e) => return Err(e)
+  }
+  let pos_indices = match positive_indices(self, lam) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let vertex_z = self.surface_vertex_z()
+  let stop_radius = if parax.stop_surface > 1 {
+    match self.paraxial_stop_radius(lam) {
+      Ok(r) => r
+      Err(e) => return Err(e)
+    }
+  } else {
+    0.5 * parax.enp_diameter
+  }
+  let n_surf = self.surfaces.length()
+  let has_tilt : Array[Bool] = []
+  let tilt_mats : Array[
+    (Double, Double, Double, Double, Double, Double, Double, Double, Double),
+  ] = []
+  let ident = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+  for i in 0..<n_surf {
+    let s = self.surfaces[i]
+    let tilted = s.tilt_x_deg != 0.0 || s.tilt_y_deg != 0.0
+    has_tilt.push(tilted)
+    tilt_mats.push(
+      if tilted {
+        tilt_matrix(s.tilt_x_deg, s.tilt_y_deg)
+      } else {
+        ident
+      },
+    )
+  }
+  Ok({
+    sys: self,
+    wavelength_um: lam,
+    parax,
+    pos_indices,
+    vertex_z,
+    stop_radius,
+    has_tilt,
+    tilt_mats,
+  })
+}
+
+///|
+/// Return the cached paraxial summary associated with this `TraceContext`.
+pub fn TraceContext::paraxial(self : TraceContext) -> ParaxialSummary {
+  self.parax
+}
+
+///|
+/// Return the wavelength (in micrometers) associated with this `TraceContext`.
+pub fn TraceContext::wavelength_um(self : TraceContext) -> Double {
+  self.wavelength_um
+}
+
+///|
+/// Allocation-free internal ray trace stopping immediately at `stop_idx` local hit coordinates,
+/// used inside the 2D Newton physical-stop ray-aiming loop.
+fn TraceContext::trace_to_stop_hit(
+  self : TraceContext,
+  origin : Vec3,
+  dir : Vec3,
+  stop_idx : Int32,
+) -> Vec3? {
+  let mut p = origin
+  let mut d = dir.normalize()
+  for i in 1..<=stop_idx {
+    let surf = self.sys.surfaces[i]
+    let vertex = Vec3::new(surf.decenter_x, surf.decenter_y, self.vertex_z[i])
+    let tilted = self.has_tilt[i]
+    let rot = self.tilt_mats[i]
+    let p_rel = p.sub(vertex)
+    let p_loc = if tilted { mat_transpose_mul_vec(rot, p_rel) } else { p_rel }
+    let d_loc = if tilted { mat_transpose_mul_vec(rot, d) } else { d }
+    let (_, hit_loc, normal_loc) = match
+      intersect_surface_local(surf, p_loc, d_loc) {
+      Ok(v) => v
+      Err(_) => return None
+    }
+    if i == stop_idx {
+      return Some(hit_loc)
+    }
+    let hit_glob = if tilted {
+      mat_mul_vec(rot, hit_loc).add(vertex)
+    } else {
+      hit_loc.add(vertex)
+    }
+    let normal_glob = if tilted {
+      mat_mul_vec(rot, normal_loc).normalize()
+    } else {
+      normal_loc
+    }
+    let is_mirror = match surf.glass {
+      Mirror => true
+      _ => false
+    }
+    let (d_after, _, is_tir) = refract_or_reflect_3d(
+      d,
+      normal_glob,
+      self.pos_indices[i - 1],
+      self.pos_indices[i],
+      is_mirror,
+    )
+    if is_tir {
+      return None
+    }
+    p = hit_glob
+    d = d_after
+  }
+  None
+}
+
+///|
+/// Trace a single 3D ray using precomputed context tables from initial global `(origin, dir)`.
+pub fn TraceContext::trace_ray_from(
+  self : TraceContext,
+  origin : Vec3,
+  dir : Vec3,
+  field_idx : Int32,
+  px : Double,
+  py : Double,
+  max_surface? : Int32,
+  check_aperture~ : Bool = true,
+) -> Result[RayTraceResult, OpticsError] {
+  let n_surf = self.sys.surfaces.length()
+  let end_surf = match max_surface {
+    Some(m) => if m < n_surf - 1 { m } else { n_surf - 1 }
+    None => n_surf - 1
+  }
+  let mut p = origin
+  let mut d = dir.normalize()
+  let mut opl = 0.0
+  let mut max_snell = 0.0
+  let mut any_vig = false
+  let hits : Array[SurfaceHit] = []
+
+  for i in 1..<=end_surf {
+    let surf = self.sys.surfaces[i]
+    let vertex = Vec3::new(surf.decenter_x, surf.decenter_y, self.vertex_z[i])
+    let tilted = self.has_tilt[i]
+    let rot = self.tilt_mats[i]
+    let p_rel = p.sub(vertex)
+    let p_loc = if tilted { mat_transpose_mul_vec(rot, p_rel) } else { p_rel }
+    let d_loc = if tilted { mat_transpose_mul_vec(rot, d) } else { d }
+
+    let (t, hit_loc, normal_loc) = match
+      intersect_surface_local(surf, p_loc, d_loc) {
+      Ok(v) => v
+      Err(_) =>
+        return Ok({
+          wavelength_um: self.wavelength_um,
+          field_idx,
+          px,
+          py,
+          hits,
+          image_x: 0.0,
+          image_y: 0.0,
+          image_dir: d,
+          total_opl: opl,
+          max_snell_residual: max_snell,
+          vignetted: true,
+          tir: false,
+          failed_surface: i,
+        })
+    }
+
+    let n_before = self.pos_indices[i - 1]
+    let n_after = self.pos_indices[i]
+    opl += t * n_before
+
+    let hit_glob = if tilted {
+      mat_mul_vec(rot, hit_loc).add(vertex)
+    } else {
+      hit_loc.add(vertex)
+    }
+    let normal_glob = if tilted {
+      mat_mul_vec(rot, normal_loc).normalize()
+    } else {
+      normal_loc
+    }
+
+    let r_hit = (hit_loc.x * hit_loc.x + hit_loc.y * hit_loc.y).sqrt()
+    let vig_here = check_aperture &&
+      i < n_surf - 1 &&
+      surf.semi_diameter > 0.0 &&
+      r_hit > surf.semi_diameter * (1.0 + 1.0e-7)
+    if vig_here {
+      any_vig = true
+    }
+
+    let is_image = i == n_surf - 1
+    let is_mirror = match surf.glass {
+      Mirror => true
+      _ => false
+    }
+    let (d_after, snell_res, is_tir) = if is_image {
+      (d, 0.0, false)
+    } else {
+      refract_or_reflect_3d(d, normal_glob, n_before, n_after, is_mirror)
+    }
+    if snell_res > max_snell {
+      max_snell = snell_res
+    }
+
+    hits.push({
+      surface_index: i,
+      global_pos: hit_glob,
+      local_pos: hit_loc,
+      normal: normal_glob,
+      dir_after: d_after,
+      n_before,
+      n_after,
+      snell_residual: snell_res,
+      cumulative_opl: opl,
+      vignetted: vig_here,
+    })
+
+    if is_tir {
+      return Ok({
+        wavelength_um: self.wavelength_um,
+        field_idx,
+        px,
+        py,
+        hits,
+        image_x: hit_glob.x,
+        image_y: hit_glob.y,
+        image_dir: d,
+        total_opl: opl,
+        max_snell_residual: max_snell,
+        vignetted: true,
+        tir: true,
+        failed_surface: i,
+      })
+    }
+    p = hit_glob
+    d = d_after
+  }
+
+  let last_hit = hits[hits.length() - 1]
+  Ok({
+    wavelength_um: self.wavelength_um,
+    field_idx,
+    px,
+    py,
+    hits,
+    image_x: last_hit.local_pos.x,
+    image_y: last_hit.local_pos.y,
+    image_dir: last_hit.dir_after,
+    total_opl: opl,
+    max_snell_residual: max_snell,
+    vignetted: any_vig,
+    tir: false,
+    failed_surface: -1,
+  })
+}
+
+///|
+/// Trace a 3D ray for an arbitrary `FieldSpec` using cached `TraceContext` and zero-allocation
+/// 2D Newton physical-stop ray aiming.
+pub fn TraceContext::trace_ray_for_field(
+  self : TraceContext,
+  field : FieldSpec,
+  field_idx : Int32,
+  px : Double,
+  py : Double,
+  use_ray_aiming~ : Bool = true,
+  check_aperture~ : Bool = true,
+) -> Result[RayTraceResult, OpticsError] {
+  let enp_rad = 0.5 * self.parax.enp_diameter
+  let mut x_enp = px * enp_rad
+  let mut y_enp = py * enp_rad
+
+  let stop_idx = self.parax.stop_surface
+  if use_ray_aiming && stop_idx > 1 {
+    let tx_stop = px * self.stop_radius
+    let ty_stop = py * self.stop_radius
+    let eps = if enp_rad > 1.0e-3 { enp_rad * 1.0e-5 } else { 1.0e-6 }
+
+    for _ in 0..<12 {
+      let (o0, d0) = launch_ray_for_enp(
+        self.sys,
+        self.parax,
+        field,
+        x_enp,
+        y_enp,
+      )
+      let stop_hit = match self.trace_to_stop_hit(o0, d0, stop_idx) {
+        Some(h) => h
+        None => break
+      }
+      let ex = stop_hit.x - tx_stop
+      let ey = stop_hit.y - ty_stop
+      if ex.abs() + ey.abs() < 1.0e-11 {
+        break
+      }
+
+      let (ox, dx) = launch_ray_for_enp(
+        self.sys,
+        self.parax,
+        field,
+        x_enp + eps,
+        y_enp,
+      )
+      let (oy, dy) = launch_ray_for_enp(
+        self.sys,
+        self.parax,
+        field,
+        x_enp,
+        y_enp + eps,
+      )
+      let hx = match self.trace_to_stop_hit(ox, dx, stop_idx) {
+        Some(h) => h
+        None => break
+      }
+      let hy = match self.trace_to_stop_hit(oy, dy, stop_idx) {
+        Some(h) => h
+        None => break
+      }
+      let j00 = (hx.x - stop_hit.x) / eps
+      let j10 = (hx.y - stop_hit.y) / eps
+      let j01 = (hy.x - stop_hit.x) / eps
+      let j11 = (hy.y - stop_hit.y) / eps
+      let det = j00 * j11 - j01 * j10
+      if det.abs() < 1.0e-14 {
+        break
+      }
+      let step_x = (j11 * ex - j01 * ey) / det
+      let step_y = (-j10 * ex + j00 * ey) / det
+      let max_step = enp_rad * 0.5
+      let step_norm = (step_x * step_x + step_y * step_y).sqrt()
+      let scale = if step_norm > max_step && max_step > 0.0 {
+        max_step / step_norm
+      } else {
+        1.0
+      }
+      x_enp -= step_x * scale
+      y_enp -= step_y * scale
+    }
+  }
+
+  let (origin, dir) = launch_ray_for_enp(
+    self.sys,
+    self.parax,
+    field,
+    x_enp,
+    y_enp,
+  )
+  self.trace_ray_from(origin, dir, field_idx, px, py, check_aperture~)
+}
+
+///|
+/// Trace a 3D ray for declared field `field_idx` using this precomputed `TraceContext`.
+pub fn TraceContext::trace_ray(
+  self : TraceContext,
+  field_idx : Int32,
+  px : Double,
+  py : Double,
+  use_ray_aiming~ : Bool = true,
+  check_aperture~ : Bool = true,
+) -> Result[RayTraceResult, OpticsError] {
+  if field_idx < 0 || field_idx >= self.sys.fields.length() {
+    return Err(
+      ValidationError(0, "field index out of bounds: " + field_idx.to_string()),
+    )
+  }
+  self.trace_ray_for_field(
+    self.sys.fields[field_idx],
+    field_idx,
+    px,
+    py,
+    use_ray_aiming~,
+    check_aperture~,
+  )
+}
+
+///|
+/// Verify Helmholtz optical time-reversal reciprocity using cached `TraceContext` tables.
+pub fn TraceContext::verify_ray_reversibility(
+  self : TraceContext,
+  forward : RayTraceResult,
+) -> Result[(Double, Double), OpticsError] {
+  if forward.failed_surface != -1 || forward.hits.length() < 2 {
+    return Err(
+      RayTraceFailure(0, "cannot check reversibility of a failed forward ray"),
+    )
+  }
+  let n_surf = self.sys.surfaces.length()
+  let last_hit = forward.hits[forward.hits.length() - 1]
+  let mut p = last_hit.global_pos
+  let mut d = last_hit.dir_after.scale(-1.0).normalize()
+
+  let mut i = n_surf - 2
+  while i >= 1 {
+    let surf = self.sys.surfaces[i]
+    let vertex = Vec3::new(surf.decenter_x, surf.decenter_y, self.vertex_z[i])
+    let tilted = self.has_tilt[i]
+    let rot = self.tilt_mats[i]
+    let p_rel = p.sub(vertex)
+    let p_loc = if tilted { mat_transpose_mul_vec(rot, p_rel) } else { p_rel }
+    let d_loc = if tilted { mat_transpose_mul_vec(rot, d) } else { d }
+    let (_, hit_loc, normal_loc) = match
+      intersect_surface_local(surf, p_loc, d_loc) {
+      Ok(v) => v
+      Err(e) => return Err(e)
+    }
+    let hit_glob = if tilted {
+      mat_mul_vec(rot, hit_loc).add(vertex)
+    } else {
+      hit_loc.add(vertex)
+    }
+    let normal_glob = if tilted {
+      mat_mul_vec(rot, normal_loc).normalize()
+    } else {
+      normal_loc
+    }
+    let is_mirror = match surf.glass {
+      Mirror => true
+      _ => false
+    }
+    let (d_out, _, is_tir) = refract_or_reflect_3d(
+      d,
+      normal_glob,
+      self.pos_indices[i],
+      self.pos_indices[i - 1],
+      is_mirror,
+    )
+    if is_tir {
+      return Err(RayTraceFailure(i, "unexpected TIR on reversed ray"))
+    }
+    p = hit_glob
+    d = d_out
+    i -= 1
+  }
+
+  let fwd_first = forward.hits[0]
+  let pos_err = p.sub(fwd_first.global_pos).norm()
+  let fwd_surf1 = self.sys.surfaces[1]
+  let is_m1 = match fwd_surf1.glass {
+    Mirror => true
+    _ => false
+  }
+  let (expected_rev_dir, _, _) = refract_or_reflect_3d(
+    fwd_first.dir_after.scale(-1.0),
+    fwd_first.normal,
+    self.pos_indices[1],
+    self.pos_indices[0],
+    is_m1,
+  )
+  let dir_err = d.sub(expected_rev_dir).norm()
+  Ok((pos_err, dir_err))
+}
+
+///|
 /// Trace a single 3D ray specified by initial global position `origin`, unit direction `dir`,
 /// and `wavelength_um` through surfaces `1 ..< end_surface` (inclusive).
 pub fn LensSystem::trace_ray_from(
@@ -483,121 +967,11 @@ pub fn LensSystem::trace_ray(
   use_ray_aiming~ : Bool = true,
   check_aperture~ : Bool = true,
 ) -> Result[RayTraceResult, OpticsError] {
-  if field_idx < 0 || field_idx >= self.fields.length() {
-    return Err(
-      ValidationError(0, "field index out of bounds: " + field_idx.to_string()),
-    )
-  }
-  let lam = match wavelength_um {
-    Some(v) => v
-    None => self.primary_wavelength_um()
-  }
-  let parax = match self.paraxial_analysis(wavelength_um=lam) {
-    Ok(p) => p
+  let ctx = match self.prepare_trace_context(wavelength_um?) {
+    Ok(c) => c
     Err(e) => return Err(e)
   }
-  let field = self.fields[field_idx]
-  let enp_rad = 0.5 * parax.enp_diameter
-  let mut x_enp = px * enp_rad
-  let mut y_enp = py * enp_rad
-
-  let stop_idx = parax.stop_surface
-  if use_ray_aiming && stop_idx > 1 {
-    let stop_rad = match self.paraxial_stop_radius(lam) {
-      Ok(r) => r
-      Err(e) => return Err(e)
-    }
-    let tx_stop = px * stop_rad
-    let ty_stop = py * stop_rad
-    let eps = if enp_rad > 1.0e-3 { enp_rad * 1.0e-5 } else { 1.0e-6 }
-
-    for _ in 0..<12 {
-      let (o0, d0) = launch_ray_for_enp(self, parax, field, x_enp, y_enp)
-      let tr0 = match
-        self.trace_ray_from(
-          o0,
-          d0,
-          lam,
-          field_idx,
-          px,
-          py,
-          max_surface=stop_idx,
-          check_aperture=false,
-        ) {
-        Ok(r) => r
-        Err(_) => break
-      }
-      if tr0.failed_surface != -1 || tr0.hits.is_empty() {
-        break
-      }
-      let stop_hit = tr0.hits[tr0.hits.length() - 1].local_pos
-      let ex = stop_hit.x - tx_stop
-      let ey = stop_hit.y - ty_stop
-      if ex.abs() + ey.abs() < 1.0e-11 {
-        break
-      }
-
-      // 2x2 finite-difference Jacobian of stop hit wrt (x_enp, y_enp)
-      let (ox, dx) = launch_ray_for_enp(self, parax, field, x_enp + eps, y_enp)
-      let (oy, dy) = launch_ray_for_enp(self, parax, field, x_enp, y_enp + eps)
-      let trx = match
-        self.trace_ray_from(
-          ox,
-          dx,
-          lam,
-          field_idx,
-          px,
-          py,
-          max_surface=stop_idx,
-          check_aperture=false,
-        ) {
-        Ok(r) => r
-        Err(_) => break
-      }
-      let tr_y = match
-        self.trace_ray_from(
-          oy,
-          dy,
-          lam,
-          field_idx,
-          px,
-          py,
-          max_surface=stop_idx,
-          check_aperture=false,
-        ) {
-        Ok(r) => r
-        Err(_) => break
-      }
-      if trx.failed_surface != -1 || tr_y.failed_surface != -1 {
-        break
-      }
-      let hx = trx.hits[trx.hits.length() - 1].local_pos
-      let hy = tr_y.hits[tr_y.hits.length() - 1].local_pos
-      let j00 = (hx.x - stop_hit.x) / eps
-      let j10 = (hx.y - stop_hit.y) / eps
-      let j01 = (hy.x - stop_hit.x) / eps
-      let j11 = (hy.y - stop_hit.y) / eps
-      let det = j00 * j11 - j01 * j10
-      if det.abs() < 1.0e-14 {
-        break
-      }
-      let step_x = (j11 * ex - j01 * ey) / det
-      let step_y = (-j10 * ex + j00 * ey) / det
-      // Damp large steps for robustness
-      let max_step = enp_rad * 0.5
-      let step_norm = (step_x * step_x + step_y * step_y).sqrt()
-      let scale = if step_norm > max_step && max_step > 0.0 {
-        max_step / step_norm
-      } else {
-        1.0
-      }
-      x_enp -= step_x * scale
-      y_enp -= step_y * scale
-    }
-  }
-
-  let (origin, dir) = launch_ray_for_enp(self, parax, field, x_enp, y_enp)
-  self.trace_ray_from(origin, dir, lam, field_idx, px, py, check_aperture~)
+  ctx.trace_ray(field_idx, px, py, use_ray_aiming~, check_aperture~)
 }
 
 ///|
@@ -608,87 +982,10 @@ pub fn LensSystem::verify_ray_reversibility(
   self : LensSystem,
   forward : RayTraceResult,
 ) -> Result[(Double, Double), OpticsError] {
-  if forward.failed_surface != -1 || forward.hits.length() < 2 {
-    return Err(
-      RayTraceFailure(0, "cannot check reversibility of a failed forward ray"),
-    )
-  }
-  let n_surf = self.surfaces.length()
-  let pos_idx = match positive_indices(self, forward.wavelength_um) {
-    Ok(v) => v
+  let ctx = match
+    self.prepare_trace_context(wavelength_um=forward.wavelength_um) {
+    Ok(c) => c
     Err(e) => return Err(e)
   }
-  let zs = self.surface_vertex_z()
-
-  let last_hit = forward.hits[forward.hits.length() - 1]
-  let mut p = last_hit.global_pos
-  let mut d = last_hit.dir_after.scale(-1.0).normalize()
-
-  let mut i = n_surf - 2
-  while i >= 1 {
-    let surf = self.surfaces[i]
-    let vertex = Vec3::new(surf.decenter_x, surf.decenter_y, zs[i])
-    let has_tilt = surf.tilt_x_deg != 0.0 || surf.tilt_y_deg != 0.0
-    let rot = if has_tilt {
-      tilt_matrix(surf.tilt_x_deg, surf.tilt_y_deg)
-    } else {
-      (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
-    }
-    let p_rel = p.sub(vertex)
-    let p_loc = if has_tilt { mat_transpose_mul_vec(rot, p_rel) } else { p_rel }
-    let d_loc = if has_tilt { mat_transpose_mul_vec(rot, d) } else { d }
-    let (_, hit_loc, normal_loc) = match
-      intersect_surface_local(surf, p_loc, d_loc) {
-      Ok(v) => v
-      Err(e) => return Err(e)
-    }
-    let hit_glob = if has_tilt {
-      mat_mul_vec(rot, hit_loc).add(vertex)
-    } else {
-      hit_loc.add(vertex)
-    }
-    let normal_glob = if has_tilt {
-      mat_mul_vec(rot, normal_loc).normalize()
-    } else {
-      normal_loc
-    }
-    let is_mirror = match surf.glass {
-      Mirror => true
-      _ => false
-    }
-    // Reversing: incoming medium is pos_idx[i], outgoing medium is pos_idx[i - 1]
-    let (d_out, _, is_tir) = refract_or_reflect_3d(
-      d,
-      normal_glob,
-      pos_idx[i],
-      pos_idx[i - 1],
-      is_mirror,
-    )
-    if is_tir {
-      return Err(RayTraceFailure(i, "unexpected TIR on reversed ray"))
-    }
-    p = hit_glob
-    d = d_out
-    i -= 1
-  }
-
-  let fwd_first = forward.hits[0]
-  let pos_err = p.sub(fwd_first.global_pos).norm()
-  // Reversed direction leaving surface 1 should equal negative of forward incoming direction.
-  // Compute forward incoming direction from forward hit 0 vs surface 1 or compare hit 0 pos + dir
-  // Actually let's reconstruct forward incoming dir at surf 1 by reversing the refraction once:
-  let fwd_surf1 = self.surfaces[1]
-  let is_m1 = match fwd_surf1.glass {
-    Mirror => true
-    _ => false
-  }
-  let (expected_rev_dir, _, _) = refract_or_reflect_3d(
-    fwd_first.dir_after.scale(-1.0),
-    fwd_first.normal,
-    pos_idx[1],
-    pos_idx[0],
-    is_m1,
-  )
-  let dir_err = d.sub(expected_rev_dir).norm()
-  Ok((pos_err, dir_err))
+  ctx.verify_ray_reversibility(forward)
 }

@@ -75,6 +75,8 @@ pub fn render_layout_svg(LensSystem, width? : Int32, height? : Int32) -> String
 
 pub fn render_mtf_svg(LensSystem, MtfResult, max_freq_lpmm? : Double, width? : Int32, height? : Int32) -> String
 
+pub fn render_ray_fan_svg(LensSystem, RayFanResult, width? : Int32, height? : Int32) -> String
+
 pub fn render_report_html(LensSystem, tol_spec? : ToleranceSpec) -> Result[String, OpticsError]
 
 pub fn render_spot_svg(LensSystem, SpotReport, panel_size? : Int32) -> String
@@ -100,8 +102,11 @@ pub(all) enum ApertureSpec {
 pub(all) enum CoatingModel {
   Uncoated
   SingleLayerMgF2(Double)
+  MultiLayer(Array[(Double, Double)])
   FixedReflectance(Double)
 }
+pub fn CoatingModel::broadband_ar_3layer(Double) -> Self
+pub fn CoatingModel::v_coat_2layer(Double, Double) -> Self
 
 #derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct EncircledEnergyPoint {
@@ -157,6 +162,41 @@ pub(all) struct FresnelSurfaceMetrics {
 }
 
 #derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct GaussianBeamInput {
+  waist_radius_mm : Double
+  waist_z_mm : Double
+  wavelength_um : Double
+  m2 : Double
+}
+pub fn GaussianBeamInput::new(Double, Double, waist_z_mm? : Double, m2? : Double) -> Self
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct GaussianBeamReport {
+  wavelength_um : Double
+  m2 : Double
+  input_waist_mm : Double
+  input_rayleigh_mm : Double
+  output_waist_mm : Double
+  output_waist_z_from_image_mm : Double
+  output_rayleigh_mm : Double
+  output_divergence_mrad : Double
+  image_plane_radius_mm : Double
+  min_clip_ratio : Double
+  bpp_conservation_rel_err : Double
+  surfaces : Array[GaussianBeamSurface]
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
+pub(all) struct GaussianBeamSurface {
+  surface_index : Int32
+  z_mm : Double
+  beam_radius_mm : Double
+  wavefront_radius_mm : Double
+  gouy_phase_rad : Double
+  aperture_clip_ratio : Double
+}
+
+#derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct GlassCatalogEntry {
   name : String
   manufacturer : String
@@ -195,6 +235,7 @@ pub fn LensSystem::compute_encircled_energy(Self, Int32, wavelength_um? : Double
 pub fn LensSystem::compute_field_curves(Self, field_steps? : Int32, wavelength_um? : Double) -> Result[FieldCurvatureReport, OpticsError]
 pub fn LensSystem::compute_lsa(Self, zones? : Int32) -> Result[LsaReport, OpticsError]
 pub fn LensSystem::compute_mtf(Self, Int32, wavelength_um? : Double, fft_size? : Int32) -> Result[MtfResult, OpticsError]
+pub fn LensSystem::compute_polychromatic_mtf(Self, Int32, fft_size? : Int32) -> Result[MtfResult, OpticsError]
 pub fn LensSystem::compute_ray_fan(Self, Int32, wavelength_idx? : Int32, samples? : Int32) -> Result[RayFanResult, OpticsError]
 pub fn LensSystem::compute_ray_transmission(Self, RayTraceResult, coating? : CoatingModel, mirror_reflectance? : Double) -> RayTransmissionResult
 pub fn LensSystem::compute_relative_illumination(Self, coating? : CoatingModel, field_steps? : Int32, pupil_rings? : Int32) -> Result[RelativeIlluminationReport, OpticsError]
@@ -207,9 +248,13 @@ pub fn LensSystem::is_infinite_conjugate(Self) -> Bool
 pub fn LensSystem::optimize_dls(Self, OptimizationConfig) -> Result[OptimizationResult, OpticsError]
 pub fn LensSystem::paraxial_analysis(Self, wavelength_um? : Double) -> Result[ParaxialSummary, OpticsError]
 pub fn LensSystem::paraxial_stop_radius(Self, Double) -> Result[Double, OpticsError]
+pub fn LensSystem::prepare_trace_context(Self, wavelength_um? : Double) -> Result[TraceContext, OpticsError]
 pub fn LensSystem::primary_wavelength_um(Self) -> Double
+pub fn LensSystem::propagate_gaussian_beam(Self, GaussianBeamInput) -> Result[GaussianBeamReport, OpticsError]
 pub fn LensSystem::run_monte_carlo_tolerance(Self, ToleranceSpec, trials? : Int32, seed? : UInt64, spec_limit_rms_mm? : Double) -> Result[MonteCarloToleranceReport, OpticsError]
 pub fn LensSystem::run_tolerance_analysis(Self, ToleranceSpec) -> Result[ToleranceReport, OpticsError]
+pub fn LensSystem::solve_best_focus(Self, rings? : Int32) -> Result[Self, OpticsError]
+pub fn LensSystem::solve_paraxial_focus(Self, wavelength_um? : Double) -> Result[Self, OpticsError]
 pub fn LensSystem::stop_index(Self) -> Int32
 pub fn LensSystem::surface_vertex_z(Self) -> Array[Double]
 pub fn LensSystem::to_zmx(Self) -> String
@@ -346,6 +391,7 @@ pub(all) enum OptimizationVariable {
   AsphereA4(Int32)
   AsphereA6(Int32)
   AsphereA8(Int32)
+  AsphereA10(Int32)
 }
 
 #derive(Eq, @debug.Debug, @json.ToJson)
@@ -618,6 +664,23 @@ pub(all) struct ToleranceSpec {
 }
 pub fn ToleranceSpec::commercial() -> Self
 pub fn ToleranceSpec::precision() -> Self
+
+pub struct TraceContext {
+  sys : LensSystem
+  wavelength_um : Double
+  parax : ParaxialSummary
+  pos_indices : Array[Double]
+  vertex_z : Array[Double]
+  stop_radius : Double
+  has_tilt : Array[Bool]
+  tilt_mats : Array[(Double, Double, Double, Double, Double, Double, Double, Double, Double)]
+}
+pub fn TraceContext::paraxial(Self) -> ParaxialSummary
+pub fn TraceContext::trace_ray(Self, Int32, Double, Double, use_ray_aiming? : Bool, check_aperture? : Bool) -> Result[RayTraceResult, OpticsError]
+pub fn TraceContext::trace_ray_for_field(Self, FieldSpec, Int32, Double, Double, use_ray_aiming? : Bool, check_aperture? : Bool) -> Result[RayTraceResult, OpticsError]
+pub fn TraceContext::trace_ray_from(Self, Vec3, Vec3, Int32, Double, Double, max_surface? : Int32, check_aperture? : Bool) -> Result[RayTraceResult, OpticsError]
+pub fn TraceContext::verify_ray_reversibility(Self, RayTraceResult) -> Result[(Double, Double), OpticsError]
+pub fn TraceContext::wavelength_um(Self) -> Double
 
 #derive(Eq, @debug.Debug, @json.ToJson)
 pub(all) struct Vec3 {
