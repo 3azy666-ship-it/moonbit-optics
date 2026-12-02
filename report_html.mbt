@@ -18,6 +18,18 @@ pub fn render_report_html(
     (Ok(lsa), Ok(fc)) => Some(render_aberration_curves_svg(sys, lsa, fc))
     _ => None
   }
+  let rayfan_svg_opt = match sys.compute_ray_fan(0) {
+    Ok(fan) => Some(render_ray_fan_svg(sys, fan))
+    Err(_) => None
+  }
+  let poly_mtf_opt = if sys.wavelengths.length() > 1 {
+    match sys.compute_polychromatic_mtf(0, fft_size=64) {
+      Ok(pm) => Some(pm)
+      Err(_) => None
+    }
+  } else {
+    None
+  }
   let ee_opt = match sys.compute_encircled_energy(0, fft_size=64) {
     Ok(v) => Some(v)
     Err(_) => None
@@ -27,6 +39,16 @@ pub fn render_report_html(
       coating=SingleLayerMgF2(sys.primary_wavelength_um()),
     ) {
     Ok(v) => Some(v)
+    Err(_) => None
+  }
+  let bbar_tx_opt = match sys.trace_ray(0, 0.0, 0.0) {
+    Ok(chief) =>
+      Some(
+        sys.compute_ray_transmission(
+          chief,
+          coating=CoatingModel::broadband_ar_3layer(sys.primary_wavelength_um()),
+        ).total_transmittance,
+      )
     Err(_) => None
   }
   let tol_opt = match tol_spec {
@@ -164,11 +186,40 @@ pub fn render_report_html(
         }
         None => ()
       }
+      match bbar_tx_opt {
+        Some(bt) => {
+          sb.write_string(" | 3-Layer BBAR = <b>")
+          sb.write_string(fmt_fixed(bt * 100.0, 2))
+          sb.write_string("%</b>")
+        }
+        None => ()
+      }
+      match poly_mtf_opt {
+        Some(pm) => {
+          sb.write_string(" | Polychromatic MTF@30 lp/mm = <b>")
+          sb.write_string(fmt_fixed(pm.mtf_at_30_lpmm_t, 3))
+          sb.write_string("</b> (MTF@50 = ")
+          sb.write_string(fmt_fixed(pm.mtf_at_50_lpmm_t, 3))
+          sb.write_string(")")
+        }
+        None => ()
+      }
       sb.write_string("</p>\n")
     }
     None => ()
   }
   sb.write_string("</div>\n")
+
+  match rayfan_svg_opt {
+    Some(svg_rf) => {
+      sb.write_string(
+        "<div class=\"card\"><h2>Transverse Ray Aberration Fan</h2>\n",
+      )
+      sb.write_string(svg_rf)
+      sb.write_string("</div>\n")
+    }
+    None => ()
+  }
 
   match aber_svg_opt {
     Some(svg_ab) => {

@@ -258,6 +258,64 @@ pub fn render_spot_svg_from_zmx(zmx_text : String) -> String {
 }
 
 ///|
+/// Compute Relative Illumination and Fresnel surface transmission using a 3-layer Q-H-Q BBAR stack.
+#export_name("transmission_bbar_zmx_json")
+pub fn transmission_bbar_zmx_json(zmx_text : String) -> String {
+  match @optics.LensSystem::from_zmx(strip_bom(zmx_text)) {
+    Err(e) => err_envelope(e)
+    Ok(sys) => {
+      let coating = @optics.CoatingModel::broadband_ar_3layer(
+        sys.primary_wavelength_um(),
+      )
+      match sys.compute_relative_illumination(coating~) {
+        Err(e) => err_envelope(e)
+        Ok(rep) => ok_envelope("relative_illumination", ToJson::to_json(rep))
+      }
+    }
+  }
+}
+
+///|
+/// Compute Polychromatic Diffraction MTF across all declared wavelength channels for `field_idx`.
+#export_name("poly_mtf_zmx_json")
+pub fn poly_mtf_zmx_json(zmx_text : String, field_idx : Int32) -> String {
+  match @optics.LensSystem::from_zmx(strip_bom(zmx_text)) {
+    Err(e) => err_envelope(e)
+    Ok(sys) =>
+      match sys.compute_polychromatic_mtf(field_idx) {
+        Err(e) => err_envelope(e)
+        Ok(rep) => ok_envelope("polychromatic_mtf", ToJson::to_json(rep))
+      }
+  }
+}
+
+///|
+/// Propagate a Gaussian laser beam (`waist_radius_mm`, `waist_z_mm`, `m2`) at primary wavelength.
+#export_name("gaussian_zmx_json")
+pub fn gaussian_zmx_json(
+  zmx_text : String,
+  waist_radius_mm : Double,
+  waist_z_mm : Double,
+  m2 : Double,
+) -> String {
+  match @optics.LensSystem::from_zmx(strip_bom(zmx_text)) {
+    Err(e) => err_envelope(e)
+    Ok(sys) => {
+      let inp = @optics.GaussianBeamInput::new(
+        waist_radius_mm,
+        sys.primary_wavelength_um(),
+        waist_z_mm~,
+        m2~,
+      )
+      match sys.propagate_gaussian_beam(inp) {
+        Err(e) => err_envelope(e)
+        Ok(rep) => ok_envelope("gaussian_beam", ToJson::to_json(rep))
+      }
+    }
+  }
+}
+
+///|
 /// Render a self-contained offline HTML Optical Engineering Report from `.zmx` text.
 #export_name("render_report_html_from_zmx")
 pub fn render_report_html_from_zmx(zmx_text : String) -> String {

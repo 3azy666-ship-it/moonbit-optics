@@ -13,7 +13,9 @@ Usage:
   node tools/optics.cjs lsa <lens.zmx|-> [--stdin]
   node tools/optics.cjs field-curves <lens.zmx|-> [--stdin]
   node tools/optics.cjs encircled-energy <lens.zmx> [field_idx]
-  node tools/optics.cjs transmission <lens.zmx> [--mgf2]
+  node tools/optics.cjs poly-mtf <lens.zmx> [field_idx]
+  node tools/optics.cjs gaussian <lens.zmx> <waist_mm> [waist_z_mm] [m2]
+  node tools/optics.cjs transmission <lens.zmx> [--mgf2|--bbar]
   node tools/optics.cjs through-focus <lens.zmx> <freq_lpmm> <half_span_mm>
   node tools/optics.cjs tolerance <lens.zmx> [--precision]
   node tools/optics.cjs mc-tolerance <lens.zmx> [--precision] [trials]
@@ -110,8 +112,9 @@ function main() {
   const useStdin = rawArgv.includes("--stdin");
   const precision = rawArgv.includes("--precision");
   const mgf2 = rawArgv.includes("--mgf2");
+  const bbar = rawArgv.includes("--bbar");
   const argv = rawArgv.filter(
-    (a) => a !== "--stdin" && a !== "--precision" && a !== "--mgf2"
+    (a) => a !== "--stdin" && a !== "--precision" && a !== "--mgf2" && a !== "--bbar"
   );
 
   if (argv.length < 2) {
@@ -145,8 +148,34 @@ function main() {
     const resStr = core.encircled_energy_zmx_json(zmxText, fidx);
     const parsed = JSON.parse(resStr);
     writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
+  } else if (cmd === "poly-mtf") {
+    const fidx = argv.length >= 3 ? Number(argv[2]) : 0;
+    if (!Number.isInteger(fidx) || fidx < 0) {
+      console.error("field_idx must be a non-negative integer");
+      process.exit(2);
+    }
+    const resStr = core.poly_mtf_zmx_json(zmxText, fidx);
+    const parsed = JSON.parse(resStr);
+    writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
+  } else if (cmd === "gaussian") {
+    if (argv.length < 3) {
+      console.error("Usage: gaussian <lens.zmx> <waist_mm> [waist_z_mm] [m2]");
+      process.exit(2);
+    }
+    const waist = Number(argv[2]);
+    const waistZ = argv.length >= 4 ? Number(argv[3]) : 0.0;
+    const m2 = argv.length >= 5 ? Number(argv[4]) : 1.0;
+    if (!Number.isFinite(waist) || waist <= 0 || !Number.isFinite(waistZ) || !Number.isFinite(m2) || m2 < 1.0) {
+      console.error("waist_mm must be > 0, waist_z_mm finite, and m2 >= 1.0");
+      process.exit(2);
+    }
+    const resStr = core.gaussian_zmx_json(zmxText, waist, waistZ, m2);
+    const parsed = JSON.parse(resStr);
+    writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
   } else if (cmd === "transmission") {
-    const resStr = core.transmission_zmx_json(zmxText, mgf2);
+    const resStr = bbar
+      ? core.transmission_bbar_zmx_json(zmxText)
+      : core.transmission_zmx_json(zmxText, mgf2);
     const parsed = JSON.parse(resStr);
     writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
   } else if (cmd === "through-focus") {

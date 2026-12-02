@@ -875,3 +875,132 @@ pub fn render_aberration_curves_svg(
   sb.write_string("</svg>\n")
   sb.to_string()
 }
+
+///|
+/// Render a side-by-side Tangential (`dy` vs `py`) and Sagittal (`dx` vs `px`)
+/// transverse ray aberration fan SVG chart for a single field and wavelength.
+pub fn render_ray_fan_svg(
+  sys : LensSystem,
+  fan : RayFanResult,
+  width~ : Int32 = 860,
+  height~ : Int32 = 300,
+) -> String {
+  let w_f = width.to_double()
+  let h_f = height.to_double()
+  let half_w = w_f * 0.5
+  let pad_l = 52.0
+  let pad_r = 24.0
+  let pad_t = 44.0
+  let pad_b = 40.0
+  let pw = half_w - pad_l - pad_r
+  let ph = h_f - pad_t - pad_b
+  let span_um = if fan.max_abs_aberration_mm * 1000.0 * 1.15 > 1.0 {
+    fan.max_abs_aberration_mm * 1000.0 * 1.15
+  } else {
+    1.0
+  }
+
+  let sb = StringBuilder()
+  sb.write_string("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 ")
+  sb.write_string(width.to_string())
+  sb.write_char(' ')
+  sb.write_string(height.to_string())
+  sb.write_string("\" width=\"")
+  sb.write_string(width.to_string())
+  sb.write_string("\" height=\"")
+  sb.write_string(height.to_string())
+  sb.write_string("\">\n")
+  sb.write_string(
+    "  <rect width=\"100%\" height=\"100%\" fill=\"#f8fafc\" rx=\"8\"/>\n",
+  )
+  sb.write_string(
+    "  <text x=\"20\" y=\"26\" font-family=\"system-ui,sans-serif\" font-size=\"15\" font-weight=\"700\" fill=\"#0f172a\">Transverse Ray Fan — ",
+  )
+  sb.write_string(svg_escape(sys.title))
+  sb.write_string(" (Field #")
+  sb.write_string(fan.field_idx.to_string())
+  sb.write_string(", ")
+  sb.write_string(fmt_fixed(fan.wavelength_um * 1000.0, 1))
+  sb.write_string(" nm)</text>\n")
+
+  let draw_panel = fn(
+    x_off : Double,
+    samples : Array[RayFanSample],
+    stroke : String,
+    caption : String,
+  ) {
+    let map_x = fn(p : Double) -> Double { x_off + (p + 1.0) * 0.5 * pw }
+    let map_y = fn(ab_um : Double) -> Double {
+      let c = if ab_um > span_um {
+        span_um
+      } else if ab_um < -span_um {
+        -span_um
+      } else {
+        ab_um
+      }
+      pad_t + (1.0 - (c + span_um) / (2.0 * span_um)) * ph
+    }
+    sb.write_string("  <rect x=\"")
+    sb.write_string(fmt_fixed(x_off, 1))
+    sb.write_string("\" y=\"")
+    sb.write_string(fmt_fixed(pad_t, 1))
+    sb.write_string("\" width=\"")
+    sb.write_string(fmt_fixed(pw, 1))
+    sb.write_string("\" height=\"")
+    sb.write_string(fmt_fixed(ph, 1))
+    sb.write_string(
+      "\" fill=\"#ffffff\" stroke=\"#cbd5e1\" stroke-width=\"1\"/>\n",
+    )
+    // Zero crosshairs
+    sb.write_string("  <line x1=\"")
+    sb.write_string(fmt_fixed(x_off, 1))
+    sb.write_string("\" y1=\"")
+    sb.write_string(fmt_fixed(map_y(0.0), 1))
+    sb.write_string("\" x2=\"")
+    sb.write_string(fmt_fixed(x_off + pw, 1))
+    sb.write_string("\" y2=\"")
+    sb.write_string(fmt_fixed(map_y(0.0), 1))
+    sb.write_string(
+      "\" stroke=\"#94a3b8\" stroke-width=\"1\" stroke-dasharray=\"4,3\"/>\n",
+    )
+    sb.write_string("  <line x1=\"")
+    sb.write_string(fmt_fixed(map_x(0.0), 1))
+    sb.write_string("\" y1=\"")
+    sb.write_string(fmt_fixed(pad_t, 1))
+    sb.write_string("\" x2=\"")
+    sb.write_string(fmt_fixed(map_x(0.0), 1))
+    sb.write_string("\" y2=\"")
+    sb.write_string(fmt_fixed(pad_t + ph, 1))
+    sb.write_string(
+      "\" stroke=\"#94a3b8\" stroke-width=\"1\" stroke-dasharray=\"4,3\"/>\n",
+    )
+    sb.write_string("  <polyline points=\"")
+    for s in samples {
+      if s.valid {
+        sb.write_string(fmt_fixed(map_x(s.pupil_coord), 2))
+        sb.write_char(',')
+        sb.write_string(fmt_fixed(map_y(s.aberration_mm * 1000.0), 2))
+        sb.write_char(' ')
+      }
+    }
+    sb.write_string("\" fill=\"none\" stroke=\"")
+    sb.write_string(stroke)
+    sb.write_string("\" stroke-width=\"2.2\"/>\n")
+    sb.write_string("  <text x=\"")
+    sb.write_string(fmt_fixed(x_off + pw * 0.5, 1))
+    sb.write_string("\" y=\"")
+    sb.write_string(fmt_fixed(h_f - 10.0, 1))
+    sb.write_string(
+      "\" text-anchor=\"middle\" font-family=\"system-ui,sans-serif\" font-size=\"11\" fill=\"#334155\">",
+    )
+    sb.write_string(caption)
+    sb.write_string(" (+/-")
+    sb.write_string(fmt_fixed(span_um, 1))
+    sb.write_string(" um)</text>\n")
+  }
+
+  draw_panel(pad_l, fan.tangential, "#2563eb", "Tangential dy(py)")
+  draw_panel(half_w + pad_l, fan.sagittal, "#dc2626", "Sagittal dx(px)")
+  sb.write_string("</svg>\n")
+  sb.to_string()
+}
