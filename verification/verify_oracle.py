@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
 """
 Independent Clean-Room Python + NumPy Verification Oracle & 3-Backend Parity Suite
-for moonbit-optics (lenscraft/optics).
+for moonbit-optics (3azy666-ship-it/optics).
 
 Verifies:
 1. Cross-backend numerical parity across JS, Wasm-GC, and Native builds of `cmd/audit_suite`
-   across all 6 classic optical benchmarks (EFL, BFL, ENP/EXP, Seidel S1-S5 & CL/CT,
+   across all 7 classic optical benchmarks (EFL, BFL, ENP/EXP, Seidel S1-S5 & CL/CT,
    exact 3D skew ray intercepts & OPLs, spot RMS, wavefront WFE/Strehl, and FFT MTF).
 2. Independent clean-room Python + NumPy implementation of:
    - 3-term Schott / Malitson Sellmeier glass dispersion
    - Unimodular reduced-coordinate ABCD Gaussian paraxial solver
    - Singularity-free Welford 3rd-order Seidel & chromatic aberration solver (with conic + A4)
    - 3D skew conic/even-asphere ray tracer with vertex-branch selector & iterative pupil aiming
-   - Exit-pupil reference-sphere OPD & 2D NumPy FFT diffraction MTF
-3. Node CLI (`tools/optics.cjs`) end-to-end integration tests including exit codes 0, 2, and 3.
+   - Complex ABCD q-parameter Gaussian laser beam propagation & Abeles 2x2 multilayer thin-film matrix
+3. Node CLI (`tools/optics.cjs`) end-to-end integration tests across all 15 subcommands (exit codes 0, 2, 3).
 """
 
 from __future__ import annotations
@@ -532,15 +532,65 @@ def main() -> int:
         # Invalid UTF-8 bytes -> exit 2
         p_badutf = subprocess.run([node, cli, "analyze", "--stdin", "-"], input=b"\xff\xfeinvalid", capture_output=True)
         assert p_badutf.returncode == 2
-        # Advanced CLI subcommands (lsa, field-curves, encircled-energy, transmission, through-focus, mc-tolerance)
+        # Advanced CLI subcommands (lsa, field-curves, encircled-energy, poly-mtf, gaussian, transmission, through-focus, mc-tolerance)
         assert subprocess.run([node, cli, "lsa", str(ROOT / "examples" / "fraunhofer_doublet.zmx")], capture_output=True).returncode == 0
         assert subprocess.run([node, cli, "field-curves", str(ROOT / "examples" / "cooke_triplet.zmx")], capture_output=True).returncode == 0
         assert subprocess.run([node, cli, "encircled-energy", str(ROOT / "examples" / "aspheric_singlet.zmx"), "0"], capture_output=True).returncode == 0
+        p_pmtf = subprocess.run([node, cli, "poly-mtf", str(ROOT / "examples" / "cooke_triplet.zmx"), "0"], capture_output=True, text=True)
+        assert p_pmtf.returncode == 0 and json.loads(p_pmtf.stdout)["polychromatic_mtf"]["mtf_at_30_lpmm_t"] > 0.70
         p_tx = subprocess.run([node, cli, "transmission", str(ROOT / "examples" / "cooke_triplet.zmx"), "--mgf2"], capture_output=True, text=True)
         assert p_tx.returncode == 0 and json.loads(p_tx.stdout)["relative_illumination"]["on_axis_transmittance"] > 0.90
+        p_bbar = subprocess.run([node, cli, "transmission", str(ROOT / "examples" / "cooke_triplet.zmx"), "--bbar"], capture_output=True, text=True)
+        assert p_bbar.returncode == 0 and json.loads(p_bbar.stdout)["relative_illumination"]["on_axis_transmittance"] > 0.97
         assert subprocess.run([node, cli, "through-focus", str(ROOT / "examples" / "aspheric_singlet.zmx"), "50", "0.04"], capture_output=True).returncode == 0
         p_mc = subprocess.run([node, cli, "mc-tolerance", str(ROOT / "examples" / "fraunhofer_doublet.zmx"), "--precision", "10"], capture_output=True, text=True)
         assert p_mc.returncode == 0 and json.loads(p_mc.stdout)["monte_carlo"]["trials"] == 10
+
+        # Independent complex NumPy ABCD Gaussian beam oracle cross-check across refractive & mirror lenses
+        max_gauss_err = 0.0
+        for g_name, w0_in in [("fraunhofer_doublet", 2.0), ("cooke_triplet", 1.5), ("double_gauss", 3.0), ("ritchey_chretien", 20.0)]:
+            zmx_path = ROOT / "examples" / f"{g_name}.zmx"
+            p_g = subprocess.run([node, cli, "gaussian", str(zmx_path), str(w0_in), "0.0", "1.0"], capture_output=True, text=True)
+            assert p_g.returncode == 0, f"gaussian CLI failed on {g_name}: {p_g.stderr}"
+            gb = json.loads(p_g.stdout)["gaussian_beam"]
+            py_sys = parse_zmx_py(zmx_path)
+            lam_um = py_sys["lam_p"]
+            lam_mm = lam_um * 1e-3
+            # Independent complex ABCD q-parameter propagation in Python/NumPy
+            surfs = py_sys["surfs"]
+            n_surf = len(surfs)
+            sign = 1.0
+            cur_mag = 1.0
+            s_idx = []
+            for s in surfs:
+                if s["glass"] == "MIRROR":
+                    sign = -sign
+                    s_idx.append(sign * cur_mag)
+                else:
+                    cur_mag = glass_n(s["glass"], lam_um)
+                    s_idx.append(sign * cur_mag)
+            M = np.eye(2, dtype=float)
+            for i in range(1, n_surf - 1):
+                nb, na = s_idx[i - 1], s_idx[i]
+                R_mat = np.array([[1.0, 0.0], [-surfs[i]["curv"] * (na - nb), 1.0]])
+                T_mat = np.array([[1.0, surfs[i]["disz"] / na], [0.0, 1.0]])
+                M = T_mat @ R_mat @ M
+            qr_in = 1j * (math.pi * w0_in * w0_in / lam_mm)
+            qr_out = (M[0, 0] * qr_in + M[0, 1]) / (M[1, 0] * qr_in + M[1, 1])
+            n_img = s_idx[n_surf - 2]
+            py_w0_out = math.sqrt((lam_mm / math.pi) * qr_out.imag)
+            py_dz_out = -n_img * qr_out.real
+            py_w_img = math.sqrt((lam_mm / math.pi) * (abs(qr_out) ** 2) / qr_out.imag)
+            err = max(
+                abs(gb["output_waist_mm"] - py_w0_out),
+                abs(gb["output_waist_z_from_image_mm"] - py_dz_out),
+                abs(gb["image_plane_radius_mm"] - py_w_img),
+            )
+            max_gauss_err = max(max_gauss_err, err)
+            assert err < 1e-10, f"Gaussian beam oracle mismatch on {g_name}: err={err}"
+            assert gb["bpp_conservation_rel_err"] < 1e-13
+        print(f"[PASS] Python+NumPy Complex ABCD Gaussian Beam Oracle: max abs err = {max_gauss_err:.3e}")
+
         # Layout SVG + Report HTML write
         with tempfile.TemporaryDirectory() as td:
             svg_out = Path(td) / "layout.svg"
@@ -549,7 +599,7 @@ def main() -> int:
             assert svg_out.read_text(encoding="utf-8").startswith("<svg ")
             assert subprocess.run([node, cli, "report", str(ROOT / "examples" / "ritchey_chretien.zmx"), str(html_out)]).returncode == 0
             assert html_out.read_text(encoding="utf-8").startswith("<!DOCTYPE html>")
-        print("[PASS] Node CLI integration tests (all 13 subcommands, --stdin+BOM, bad UTF-8, exit codes 0/2/3)")
+        print("[PASS] Node CLI integration tests (all 15 subcommands, --bbar, --stdin+BOM, bad UTF-8, exit codes 0/2/3)")
 
     print("ALL VERIFICATION CHECKS PASSED.")
     return 0

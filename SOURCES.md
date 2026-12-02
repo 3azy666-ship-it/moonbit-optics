@@ -17,7 +17,10 @@ All source code in `moonbit-optics` (`3azy666-ship-it/optics`) is an original, c
    - H. H. Hopkins, *Wave Theory of Aberrations*, Oxford University Press, 1950 (Exit-pupil reference sphere optical path difference).
 4. **Damped Least Squares (Levenberg-Marquardt) Lens Optimization**
    - C. G. Wynne, "Lens Designing by Electronic Digital Computer: I," *Proceedings of the Physical Society* 73(5), 777–787 (1959).
-   - D. W. Marquardt, "An Algorithm for Least-Squares Estimation of Nonlinear Parameters," *SIAM Journal on Applied Mathematics* 11(2), 431–441 (1963), combined with Jacobian column equilibration for multi-scale optical parameters ($t$, $c$, $k$, $A_4$, $A_6$, $A_8$).
+   - D. W. Marquardt, "An Algorithm for Least-Squares Estimation of Nonlinear Parameters," *SIAM Journal on Applied Mathematics* 11(2), 431–441 (1963), combined with Jacobian column equilibration and PA=LU iterative residual refinement for multi-scale optical parameters ($t$, $c$, $k$, $A_4$, $A_6$, $A_8$, $A_{10}$).
+5. **Multilayer Dielectric Thin-Film Coatings & Paraxial Gaussian Beam Propagation**
+   - F. Abelès, "Recherches sur la propagation des ondes électromagnétiques sinusoïdales dans les milieux stratifiés," *Annales de Physique* 12(5), 596–640 (1950); H. A. Macleod, *Thin-Film Optical Filters* (4th ed.), CRC Press, 2010 (2×2 characteristic transfer matrix, Schuster 2-layer V-coat, and quarter-half-quarter 3-layer BBAR).
+   - H. Kogelnik and T. Li, "Laser Beams and Resonators," *Applied Optics* 5(10), 1550–1567 (1966); S. A. Self, "Focusing of spherical Gaussian beams," *Applied Optics* 22(5), 658–661 (1983) (unimodular ABCD complex $q$-parameter propagation, Gouy phase, and $M^2$ beam parameter product conservation).
 
 ## Published Optical Glass Dispersion Data (Sellmeier Constants)
 

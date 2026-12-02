@@ -25,9 +25,9 @@ MoonBit Optics 是用纯 MoonBit 编写的序列光学分析、自动镜头优�
 ## 5. 拟实现的核心功能（均已实现并通过验证）
 
 - **输入、材料库与预检**：解析标准 Zemax `.zmx` 顺序处方（含 `STANDARD`/`EVENASPH`、`CONI`、`PARM 2..5`、`MIRROR`、`FTYP 0/1`、`DECE`/`TILT` 及 `MODEL`/`SELLMEIER` 玻璃），提供 1-based 行号与关键字错误定位、无损 `to_zmx()` 往返序列化与物理合法性预检；内置 25 种 Schott/Malitson/Dodge/Tatian/Barnes-Piltch/Salzberg-Villa 真实光学与红外材料（覆盖 0.2~18 um），支持解析 `dn/dlambda`、群折射率、阿贝数与部分色散。
-- **近轴、像差与三维追迹**：约化坐标单模 ABCD（`det = 1`）近轴分析与精准出入瞳成像；无除零奇点 Welford 三阶 Seidel（含圆锥 `k` 与 `A4` 项）与轴向/垂轴色差；Citardauq 圆锥求交叠加精确顶点分支判据 `1 - (1+k)cz >= 0`（消除双曲副镜幻影分支与陡球面后半球误截交），结合保护牛顿法偶次非球面求交、3D 矢量 Snell/TIR/反射、元件偏心倾斜及 2D 牛顿物理光阑入瞳瞄准。
-- **波前衍射、优化、公差与可视化**：六边形瞳面点列图与闭式解析最佳像面；纵球差 LSA、有限光线切向/弧矢场曲与畸变；s/p 偏振 Fresnel 与单层四分之一波长 MgF2 增透膜透过率及相对照度；有理化无相消参考球 OPD、Householder QR 15 项 Noll Zernike 拟合、2 倍零填充 2D Radix-2 FFT PSF/MTF/环围能量与离焦景深（Through-Focus MTF）；列均衡 DLS 优化器、OAT RSS 与确定性 SplitMix64 蒙特卡洛公差、六项物理守恒审计证书、快照 Diff 及零依赖 SVG/HTML 报告。
-- **验证与明确边界**：三后端（JS / Wasm-GC / Native）**51 项** MoonBit 测试（`--deny-warn`）、`moon fmt --check`、`moon info` `.mbti` 检查、`tools/ci_package_check.py` 归档检查及 13 子命令 Node CLI 集成测试（含 `--stdin`、UTF-8 BOM、非法 UTF-8 拒绝）全部通过；三后端全基准最大交叉偏差 `2.22e-16`；独立 Python+NumPy 对照全部 7 套基准近轴最大误差 `3.41e-13`、Seidel 最大误差 `6.25e-17`、3D 追迹最大误差 `1.14e-13`。不支持非序列杂散光、多层偏振薄膜堆栈、物理光学波束传播（POP）、渐变折射率（GRIN）与热致 `dn/dT` 无热化分析。
+- **近轴、高斯光束与三维追迹**：约化坐标单模 ABCD（`det = 1`）近轴分析、精准出入瞳成像、一键近轴/最佳调焦求解及复 `q` 参数高斯激光束传播（含束腰、波前曲率、Gouy 相位、孔径截断比与束参积守恒校验）；无除零奇点 Welford 三阶 Seidel（含圆锥 `k` 与 `A4` 项）与轴向/垂轴色差；预计算 `TraceContext` 批追迹引擎与无分配 2D 牛顿物理光阑入瞳瞄准、Citardauq 圆锥求交叠加顶点分支判据 `1 - (1+k)cz >= 0`、保护牛顿法偶次非球面求交、3D 矢量 Snell/TIR/反射及元件偏心倾斜。
+- **波前衍射、多层镀膜、优化、公差与可视化**：六边形瞳面点列图与闭式解析最佳像面；纵球差 LSA、有限光线切向/弧矢场曲与畸变；s/p 偏振 Fresnel、单层 MgF2 及 Abeles 2×2 复特征矩阵任意多层介质膜（内置解析零反射双层 V-coat 与三层宽带增透膜 BBAR，玻璃-空气出射自动逆序）及相对照度；有理化无相消参考球 OPD、Householder QR 15 项 Noll Zernike、2D Radix-2 FFT 单色与复色衍射 MTF（含垂轴色差线性相位因子）、环围能量与单次追迹解析离焦 MTF；列均衡 DLS 优化器（支持 `A4..A10` 与 PA=LU 迭代精化）、OAT RSS 与确定性 SplitMix64 蒙特卡洛公差、六项物理守恒审计证书、快照 Diff 及零依赖 SVG（含光扇图）/HTML 报告。
+- **验证与明确边界**：三后端（JS / Wasm-GC / Native）**58 项** MoonBit 测试（`--deny-warn`）、`moon fmt --check`、`moon info` `.mbti` 检查、`tools/ci_package_check.py` 归档检查及 15 子命令 Node CLI 集成测试（含 `poly-mtf`、`gaussian`、`--bbar`、`--stdin`、UTF-8 BOM、非法 UTF-8 拒绝）全部通过；三后端全基准最大交叉偏差 `2.22e-16`；独立 Python+NumPy 对照全部 7 套基准近轴最大误差 `3.41e-13`、Seidel 最大误差 `6.25e-17`、3D 追迹最大误差 `1.14e-13`、复数 ABCD 高斯光束最大误差 `7.71e-14`。不支持非序列杂散光、吸收/金属复折射率薄膜与全偏振 Jones/Mueller 追迹、物理光学波束传播（POP）、渐变折射率（GRIN）与热致 `dn/dT` 无热化分析。
 
 ## 6. 项目原创性说明
 
