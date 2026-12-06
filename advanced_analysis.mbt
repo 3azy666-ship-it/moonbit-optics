@@ -875,6 +875,20 @@ pub fn LensSystem::compute_through_focus_mtf(
   threshold_mtf~ : Double = 0.30,
   fft_size~ : Int32 = 32,
 ) -> Result[ThroughFocusMtfReport, OpticsError] {
+  if !target_freq_lpmm.is_finite() || target_freq_lpmm <= 0.0 {
+    return Err(
+      ValidationError(
+        0, "through-focus target frequency must be positive finite lp/mm",
+      ),
+    )
+  }
+  if !half_span_mm.is_finite() || half_span_mm <= 0.0 {
+    return Err(
+      ValidationError(
+        0, "through-focus defocus half-span must be positive finite mm",
+      ),
+    )
+  }
   let lam = self.primary_wavelength_um()
   let n_steps = if steps < 3 { 3 } else { steps }
   let last_opt = self.surfaces.length() - 2

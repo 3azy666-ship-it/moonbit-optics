@@ -372,7 +372,7 @@ pub fn catalog_glasses() -> Array[GlassCatalogEntry] {
 pub fn lookup_glass(name : String) -> GlassCatalogEntry? {
   let key = normalize_glass_key(name)
   let canonical = match key {
-    "BK7" | "NBK7" => "N-BK7"
+    "BK7" | "NBK7" | "N-BK7HT" | "BK7G18" => "N-BK7"
     "K5" | "NK5" => "N-K5"
     "SK2" | "NSK2" => "N-SK2"
     "SK16" | "NSK16" => "N-SK16"
@@ -386,6 +386,7 @@ pub fn lookup_glass(name : String) -> GlassCatalogEntry? {
     "SF6" | "NSF6" => "N-SF6"
     "SF11" | "NSF11" => "N-SF11"
     "SILICA"
+    | "SILICA-UV"
     | "FS"
     | "UVFS"
     | "FUSEDSILICA"
@@ -393,14 +394,14 @@ pub fn lookup_glass(name : String) -> GlassCatalogEntry? {
     | "QUARTZ"
     | "CORNING-7980"
     | "SUPRASIL" => "FUSED-SILICA"
-    "FLUORITE" | "CA-F2" => "CAF2"
-    "MG-F2" => "MGF2"
-    "ZN-SE" => "ZNSE"
+    "FLUORITE" | "CA-F2" | "CALCIUM-FLUORIDE" => "CAF2"
+    "MG-F2" | "MAGNESIUM-FLUORIDE" => "MGF2"
+    "ZN-SE" | "ZINC-SELENIDE" => "ZNSE"
     "H2O" => "WATER"
     "BAK4" | "NBAK4" => "N-BAK4"
     "SF57" | "NSF57" => "N-SF57"
     "LASF9" | "NLASF9" => "N-LASF9"
-    "AL2O3" => "SAPPHIRE"
+    "AL2O3" | "SAPPHIRE-O" => "SAPPHIRE"
     "GE" => "GERMANIUM"
     "SI" => "SILICON"
     _ => key

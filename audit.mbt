@@ -43,8 +43,10 @@ pub fn LensSystem::audit_system(
   let mut max_rev_dir = 0.0
   let mut rev_failures : Int32 = 0
   let mut audited : Int32 = 0
+  let mut all_fields_traced = true
 
   for f_idx in 0..<self.fields.length() {
+    let mut field_audited : Int32 = 0
     for w_idx in 0..<self.wavelengths.length() {
       let ctx = ctxs[w_idx]
       for p in sample_pupils {
@@ -53,6 +55,7 @@ pub fn LensSystem::audit_system(
           Ok(tr) =>
             if tr.failed_surface == -1 && !tr.tir {
               audited += 1
+              field_audited += 1
               if tr.max_snell_residual > max_snell {
                 max_snell = tr.max_snell_residual
               }
@@ -71,6 +74,9 @@ pub fn LensSystem::audit_system(
           Err(_) => ()
         }
       }
+    }
+    if field_audited == 0 {
+      all_fields_traced = false
     }
   }
 
@@ -115,14 +121,24 @@ pub fn LensSystem::audit_system(
     1.0
   }
 
-  let ok_snell = max_snell < 1.0e-12
-  let ok_rev = rev_failures == 0 && max_rev_pos < 1.0e-8 && max_rev_dir < 1.0e-9
-  let ok_lagrange = parax.max_lagrange_drift < 1.0e-12
+  let ok_snell = max_snell.is_finite() && max_snell < 1.0e-12
+  let ok_rev = rev_failures == 0 &&
+    max_rev_pos.is_finite() &&
+    max_rev_dir.is_finite() &&
+    max_rev_pos < 1.0e-8 &&
+    max_rev_dir < 1.0e-9
+  let ok_lagrange = parax.max_lagrange_drift.is_finite() &&
+    parax.max_lagrange_drift < 1.0e-12
   let ok_parax = parax.efl.is_finite() &&
+    parax.bfl.is_finite() &&
+    parax.working_f_number.is_finite() &&
     parax.efl.abs() > 1.0e-9 &&
+    parax_rel_err.is_finite() &&
     parax_rel_err < 1.0e-6
-  let ok_parseval = mtf.parseval_rel_err < 1.0e-11
+  let ok_parseval = mtf.parseval_rel_err.is_finite() &&
+    mtf.parseval_rel_err < 1.0e-11
   let certified = audited > 0 &&
+    all_fields_traced &&
     ok_snell &&
     ok_rev &&
     ok_lagrange &&
@@ -134,6 +150,9 @@ pub fn LensSystem::audit_system(
   } else {
     let sb = StringBuilder()
     sb.write_string("AUDIT WARNING:")
+    if !all_fields_traced {
+      sb.write_string(" field_ray_failure")
+    }
     if !ok_snell {
       sb.write_string(" snell_residual")
     }

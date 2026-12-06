@@ -221,8 +221,10 @@ priv struct MutableSurface {
   mut curvature : Double
   mut thickness : Double
   mut is_inf_thickness : Bool
+  mut inf_thickness_line : Int32
   mut glass : GlassModel
   mut semi_diameter : Double
+  mut clap_max : Double?
   mut conic : Double
   mut is_asphere : Bool
   mut a4 : Double
@@ -243,8 +245,10 @@ fn MutableSurface::default() -> MutableSurface {
     curvature: 0.0,
     thickness: 0.0,
     is_inf_thickness: false,
+    inf_thickness_line: 0,
     glass: Air,
     semi_diameter: 0.0,
+    clap_max: None,
     conic: 0.0,
     is_asphere: false,
     a4: 0.0,
@@ -295,13 +299,22 @@ fn MutableSurface::freeze_scaled(
   } else {
     self.thickness * unit_scale
   }
+  let raw_sd = match self.clap_max {
+    Some(cm) =>
+      if self.semi_diameter <= 0.0 || cm < self.semi_diameter {
+        cm
+      } else {
+        self.semi_diameter
+      }
+    None => self.semi_diameter
+  }
   {
     index: idx,
     comment: self.comment,
     curvature: self.curvature / unit_scale,
     thickness: thick_mm,
     glass: self.glass,
-    semi_diameter: self.semi_diameter * unit_scale,
+    semi_diameter: raw_sd * unit_scale,
     conic: self.conic,
     surface_type: st,
     is_stop: self.is_stop,
@@ -326,6 +339,8 @@ fn parse_zmx_inner(text : String) -> LensSystem raise ZmxParseFault {
   let mut wavm_seen = false
   let mut last_wavm_line : Int32 = 0
   let mut pwav_one_based : Int32 = 1
+  let mut pwav_seen = false
+  let mut pwav_line : Int32 = 0
   let mut field_type : Int32 = 0 // 0 = AngleDeg, 1 = ObjectHeight, 2 = ParaxialImageHeight
   let mut ftyp_line : Int32 = 0
   let mut ftyp_num_fields : Int32? = None
@@ -560,6 +575,9 @@ fn parse_zmx_inner(text : String) -> LensSystem raise ZmxParseFault {
         wavm_seen = true
         last_wavm_line = line_num
         let widx = zmx_parse_i32(toks[1], line_num, kw, "wavelength index")
+        if widx < 1 {
+          raise Bad(line_num, kw, "WAVM index must be >= 1")
+        }
         let lam = zmx_parse_f64(toks[2], line_num, kw, "wavelength_um")
         let wt = if toks.length() >= 4 {
           zmx_parse_f64(toks[3], line_num, kw, "wavelength weight")
@@ -593,6 +611,11 @@ fn parse_zmx_inner(text : String) -> LensSystem raise ZmxParseFault {
           kw,
           "primary wavelength",
         )
+        if pwav_one_based < 1 {
+          raise Bad(line_num, kw, "PWAV must be >= 1")
+        }
+        pwav_seen = true
+        pwav_line = line_num
       }
       "FTYP" => {
         if toks.length() < 2 {
@@ -702,10 +725,12 @@ fn parse_zmx_inner(text : String) -> LensSystem raise ZmxParseFault {
             if up == "INFINITY" || up == "INF" {
               s.thickness = 1.0e12
               s.is_inf_thickness = true
+              s.inf_thickness_line = line_num
             } else {
               let t = zmx_parse_f64(toks[1], line_num, kw, "thickness")
               s.thickness = t
               s.is_inf_thickness = false
+              s.inf_thickness_line = 0
             }
           }
         }
@@ -716,11 +741,27 @@ fn parse_zmx_inner(text : String) -> LensSystem raise ZmxParseFault {
             if toks.length() < 2 {
               s.glass = Air
             } else {
-              let gname = zmx_ascii_upper(toks[1])
-              if gname == "AIR" ||
+              let raw_g = toks[1]
+              let unquoted_g = if raw_g.length() >= 2 &&
+                raw_g[0] == '"' &&
+                raw_g[raw_g.length() - 1] == '"' {
+                let sb = StringBuilder()
+                let gchars : Array[Char] = []
+                for gc in raw_g {
+                  gchars.push(gc)
+                }
+                for gi in 1..<(gchars.length() - 1) {
+                  sb.write_char(gchars[gi])
+                }
+                sb.to_string()
+              } else {
+                raw_g
+              }
+              let gname = zmx_ascii_upper(unquoted_g)
+              if gname.is_empty() ||
+                gname == "AIR" ||
                 gname == "NONE" ||
-                gname == "VACUUM" ||
-                gname == "\"\"" {
+                gname == "VACUUM" {
                 s.glass = Air
               } else if gname == "MIRROR" {
                 s.glass = Mirror
@@ -730,6 +771,12 @@ fn parse_zmx_inner(text : String) -> LensSystem raise ZmxParseFault {
                 }
                 let nd = zmx_parse_f64(toks[2], line_num, kw, "model nd")
                 let vd = zmx_parse_f64(toks[3], line_num, kw, "model vd")
+                if nd < 1.0 {
+                  raise Bad(line_num, kw, "GLAS MODEL requires nd >= 1.0")
+                }
+                if vd < 0.0 {
+                  raise Bad(line_num, kw, "GLAS MODEL requires vd >= 0.0")
+                }
                 s.glass = ModelGlass("MODEL", nd, vd)
               } else if gname == "SELLMEIER" {
                 if toks.length() < 9 {
@@ -752,6 +799,11 @@ fn parse_zmx_inner(text : String) -> LensSystem raise ZmxParseFault {
                 if nd <= 0.0 || (nd - 1.0).abs() < 1.0e-9 {
                   s.glass = Air
                 } else {
+                  if nd < 1.0 || vd < 0.0 {
+                    raise Bad(
+                      line_num, kw, "Zemax model glass requires nd >= 1.0 and vd >= 0.0",
+                    )
+                  }
                   s.glass = ModelGlass("MODEL", nd, vd)
                 }
               } else {
@@ -771,14 +823,14 @@ fn parse_zmx_inner(text : String) -> LensSystem raise ZmxParseFault {
                 if is_zemax_model {
                   let nd = zmx_parse_f64(toks[4], line_num, kw, "model nd")
                   let vd = zmx_parse_f64(toks[5], line_num, kw, "model vd")
-                  if nd <= 1.0 {
+                  if nd <= 1.0 || vd < 0.0 {
                     raise Bad(
-                      line_num, kw, "Zemax model glass requires nd > 1.0",
+                      line_num, kw, "Zemax model glass requires nd > 1.0 and vd >= 0.0",
                     )
                   }
-                  s.glass = ModelGlass(toks[1], nd, vd)
+                  s.glass = ModelGlass(unquoted_g, nd, vd)
                 } else {
-                  match lookup_glass(toks[1]) {
+                  match lookup_glass(unquoted_g) {
                     Some(entry) => s.glass = Catalog(entry.name)
                     None =>
                       if toks.length() >= 6 {
@@ -794,13 +846,13 @@ fn parse_zmx_inner(text : String) -> LensSystem raise ZmxParseFault {
                           kw,
                           "fallback vd",
                         )
-                        if nd > 1.0 {
-                          s.glass = ModelGlass(toks[1], nd, vd)
+                        if nd > 1.0 && vd >= 0.0 {
+                          s.glass = ModelGlass(unquoted_g, nd, vd)
                         } else {
-                          s.glass = Catalog(toks[1])
+                          s.glass = Catalog(unquoted_g)
                         }
                       } else {
-                        s.glass = Catalog(toks[1])
+                        s.glass = Catalog(unquoted_g)
                       }
                   }
                 }
@@ -828,6 +880,9 @@ fn parse_zmx_inner(text : String) -> LensSystem raise ZmxParseFault {
             if toks.length() >= 3 {
               let r_min = zmx_parse_f64(toks[1], line_num, kw, kw + " min")
               let r_max = zmx_parse_f64(toks[2], line_num, kw, kw + " max")
+              if r_min < 0.0 || r_max < 0.0 {
+                raise Bad(line_num, kw, kw + " radii must be non-negative")
+              }
               if r_min > 1.0e-12 {
                 raise Bad(
                   line_num,
@@ -837,11 +892,54 @@ fn parse_zmx_inner(text : String) -> LensSystem raise ZmxParseFault {
                   " inner obscuration (min > 0) is not supported",
                 )
               }
-              if r_max > 0.0 &&
-                (s.semi_diameter <= 0.0 || r_max < s.semi_diameter) {
-                s.semi_diameter = r_max
+              if toks.length() >= 4 {
+                let dx = zmx_parse_f64(
+                  toks[3],
+                  line_num,
+                  kw,
+                  kw + " decenter_x",
+                )
+                if dx.abs() > 1.0e-12 {
+                  raise Bad(
+                    line_num,
+                    kw,
+                    "decentered " + kw + " aperture is not supported",
+                  )
+                }
+              }
+              if toks.length() >= 5 {
+                let dy = zmx_parse_f64(
+                  toks[4],
+                  line_num,
+                  kw,
+                  kw + " decenter_y",
+                )
+                if dy.abs() > 1.0e-12 {
+                  raise Bad(
+                    line_num,
+                    kw,
+                    "decentered " + kw + " aperture is not supported",
+                  )
+                }
+              }
+              if r_max > 0.0 {
+                s.clap_max = match s.clap_max {
+                  Some(prev) => Some(if r_max < prev { r_max } else { prev })
+                  None => Some(r_max)
+                }
               }
             }
+        }
+      "APDX" | "APDY" =>
+        if toks.length() >= 2 {
+          let dv = zmx_parse_f64(toks[1], line_num, kw, "aperture decenter")
+          if dv.abs() > 1.0e-12 {
+            raise Bad(
+              line_num,
+              kw,
+              "decentered surface aperture (" + kw + " != 0) is not supported",
+            )
+          }
         }
       "OBSC" =>
         if toks.length() >= 3 {
@@ -859,6 +957,12 @@ fn parse_zmx_inner(text : String) -> LensSystem raise ZmxParseFault {
           "non-circular or custom aperture keyword '" +
           kw +
           "' is not supported",
+        )
+      "GRIN" | "GRAD" | "STAR" | "DIFF" | "HOLO" | "PHAS" =>
+        raise Bad(
+          line_num,
+          kw,
+          "unsupported non-homogeneous/diffractive/FEA keyword '" + kw + "'",
         )
       "CONI" =>
         match cur_surf {
@@ -999,7 +1103,26 @@ fn parse_zmx_inner(text : String) -> LensSystem raise ZmxParseFault {
       | "EDGE"
       | "OPDC"
       | "MFOQ"
-      | "GOLD" => ()
+      | "GOLD"
+      | "GCRS"
+      | "NSCD"
+      | "COFN"
+      | "OPTH"
+      | "FLWT"
+      | "SCLR"
+      | "SCOL"
+      | "MCOM"
+      | "CLAB"
+      | "CHIP"
+      | "FCON"
+      | "MAZH"
+      | "MAZV"
+      | "PRXY"
+      | "SFLG"
+      | "APMX"
+      | "TOLF"
+      | "GIND"
+      | "GABB" => ()
       _ => raise Bad(line_num, kw, "unrecognized Zemax keyword '" + kw + "'")
     }
   }
@@ -1078,18 +1201,29 @@ fn parse_zmx_inner(text : String) -> LensSystem raise ZmxParseFault {
       }
     }
     if !found_primary {
-      let fallback = pwav_one_based - 1
-      if fallback >= 0 && fallback < wavelengths.length() {
-        primary_idx = fallback
-      } else {
-        primary_idx = 0
+      if pwav_seen {
+        raise Bad(
+          pwav_line,
+          "PWAV",
+          "primary wavelength index " +
+          pwav_one_based.to_string() +
+          " does not match any active wavelength",
+        )
       }
+      primary_idx = 0
     }
   }
 
   // Freeze all surfaces converted from lens units (`unit_scale`) to canonical millimeters
   let surfaces : Array[Surface] = []
   for i in 0..<mut_surfs.length() {
+    if i > 0 && mut_surfs[i].is_inf_thickness {
+      raise Bad(
+        mut_surfs[i].inf_thickness_line,
+        "DISZ",
+        "INFINITY thickness is only valid on object surface SURF 0",
+      )
+    }
     surfaces.push(mut_surfs[i].freeze_scaled(i, unit_scale))
   }
 

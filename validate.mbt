@@ -82,6 +82,7 @@ pub fn LensSystem::validate(self : LensSystem) -> Result[Unit, OpticsError] {
   }
 
   let mut stop_count : Int32 = 0
+  let mut prop_sign = 1.0
   for i in 0..<n_surf {
     let s = self.surfaces[i]
     if !s.curvature.is_finite() {
@@ -89,6 +90,13 @@ pub fn LensSystem::validate(self : LensSystem) -> Result[Unit, OpticsError] {
     }
     if !s.thickness.is_finite() {
       return Err(ValidationError(i, "non-finite surface thickness"))
+    }
+    if i > 0 && i < n_surf - 1 && s.thickness.abs() >= 1.0e9 {
+      return Err(
+        ValidationError(
+          i, "interior optical surface cannot have infinite thickness",
+        ),
+      )
     }
     if !s.conic.is_finite() {
       return Err(ValidationError(i, "non-finite conic constant"))
@@ -121,6 +129,76 @@ pub fn LensSystem::validate(self : LensSystem) -> Result[Unit, OpticsError] {
         )
       }
       stop_count += 1
+    }
+    match s.glass {
+      Air => ()
+      Mirror => prop_sign = -prop_sign
+      ModelGlass(_, nd, vd) => {
+        if !nd.is_finite() || nd < 1.0 || !vd.is_finite() || vd < 0.0 {
+          return Err(
+            ValidationError(
+              i, "model glass requires finite nd >= 1.0 and vd >= 0.0",
+            ),
+          )
+        }
+        if i > 0 && i < n_surf - 1 && prop_sign * s.thickness < -1.0e-9 {
+          return Err(
+            ValidationError(
+              i, "solid optical glass cannot have negative thickness along propagation direction",
+            ),
+          )
+        }
+      }
+      Sellmeier(_, b1, b2, b3, c1, c2, c3) => {
+        if !b1.is_finite() ||
+          !b2.is_finite() ||
+          !b3.is_finite() ||
+          !c1.is_finite() ||
+          !c2.is_finite() ||
+          !c3.is_finite() {
+          return Err(
+            ValidationError(i, "non-finite Sellmeier dispersion coefficient"),
+          )
+        }
+        if i > 0 && i < n_surf - 1 && prop_sign * s.thickness < -1.0e-9 {
+          return Err(
+            ValidationError(
+              i, "solid optical glass cannot have negative thickness along propagation direction",
+            ),
+          )
+        }
+      }
+      Catalog(name) => {
+        if i > 0 && i < n_surf - 1 && prop_sign * s.thickness < -1.0e-9 {
+          return Err(
+            ValidationError(
+              i, "solid optical glass cannot have negative thickness along propagation direction",
+            ),
+          )
+        }
+        match lookup_glass(name) {
+          None => return Err(UnknownGlass(name))
+          Some(entry) =>
+            for w in self.wavelengths {
+              if w.wavelength_um < entry.min_um * 0.85 ||
+                w.wavelength_um > entry.max_um * 1.15 {
+                return Err(
+                  ValidationError(
+                    i,
+                    "wavelength " +
+                    w.wavelength_um.to_string() +
+                    " um is outside physical transmission band [" +
+                    entry.min_um.to_string() +
+                    ", " +
+                    entry.max_um.to_string() +
+                    "] um of catalog glass " +
+                    entry.name,
+                  ),
+                )
+              }
+            }
+        }
+      }
     }
     for w in self.wavelengths {
       match refractive_index(s.glass, w.wavelength_um) {

@@ -271,7 +271,15 @@ pub fn LensSystem::paraxial_analysis(
       } else {
         // For finite conjugate, solve marginal ray height at ENP from image-space NA = 1/(2*F/#)
         let d0 = self.surfaces[0].thickness
-        let u0_unit = 1.0 / (d0 + enp_z)
+        let dist_obj_enp = d0 + enp_z
+        if dist_obj_enp.abs() < 1.0e-12 {
+          return Err(
+            NumericalError(
+              "paraxial", "object plane coincides with entrance pupil",
+            ),
+          )
+        }
+        let u0_unit = 1.0 / dist_obj_enp
         let (_, _, u_aft_unit) = trace_paraxial_ray(
           self,
           indices,
@@ -295,6 +303,11 @@ pub fn LensSystem::paraxial_analysis(
   } else {
     let d0 = self.surfaces[0].thickness
     let dist_obj_enp = d0 + enp_z
+    if dist_obj_enp.abs() < 1.0e-12 {
+      return Err(
+        NumericalError("paraxial", "object plane coincides with entrance pupil"),
+      )
+    }
     let u0 = enp_radius / dist_obj_enp
     (d0 * u0, u0)
   }
@@ -461,11 +474,36 @@ pub fn LensSystem::compute_seidel(
     Ok(v) => v
     Err(e) => return Err(e)
   }
-  let idx_f = match positive_indices(self, lambda_f_um) {
+  // Choose spectral bracket (short, long) for primary axial & lateral chromatic aberrations:
+  // - Polychromatic systems: exact min/max declared wavelengths (equals Fraunhofer F/C on visible F/d/C systems)
+  // - Monochromatic visible systems: standard Fraunhofer F/C lines when valid
+  // - Monochromatic UV/IR systems (e.g. Germanium 10 um): local +/-5% dispersion bracket
+  let (lam_short, lam_long) = if self.wavelengths.length() >= 2 {
+    let mut lo = self.wavelengths[0].wavelength_um
+    let mut hi = self.wavelengths[0].wavelength_um
+    for w in self.wavelengths {
+      if w.wavelength_um < lo {
+        lo = w.wavelength_um
+      }
+      if w.wavelength_um > hi {
+        hi = w.wavelength_um
+      }
+    }
+    (lo, hi)
+  } else if lam_d >= 0.38 && lam_d <= 0.78 {
+    match
+      (positive_indices(self, lambda_f_um), positive_indices(self, lambda_c_um)) {
+      (Ok(_), Ok(_)) => (lambda_f_um, lambda_c_um)
+      _ => (lam_d * 0.95, lam_d * 1.05)
+    }
+  } else {
+    (lam_d * 0.95, lam_d * 1.05)
+  }
+  let idx_f = match positive_indices(self, lam_short) {
     Ok(v) => v
     Err(e) => return Err(e)
   }
-  let idx_c = match positive_indices(self, lambda_c_um) {
+  let idx_c = match positive_indices(self, lam_long) {
     Ok(v) => v
     Err(e) => return Err(e)
   }

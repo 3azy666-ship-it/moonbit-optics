@@ -9,9 +9,26 @@ pub fn LensSystem::to_zmx(self : LensSystem) -> String {
   sb.write_string(self.title)
   sb.write_char('\n')
   if !self.notes.is_empty() {
-    sb.write_string("NOTE 0 ")
-    sb.write_string(self.notes)
-    sb.write_char('\n')
+    let line_sb = StringBuilder()
+    for c in self.notes {
+      if c == '\n' {
+        let ln = line_sb.to_string()
+        if !ln.is_empty() {
+          sb.write_string("NOTE 0 ")
+          sb.write_string(ln)
+          sb.write_char('\n')
+        }
+        line_sb.reset()
+      } else if c != '\r' {
+        line_sb.write_char(c)
+      }
+    }
+    let last_ln = line_sb.to_string()
+    if !last_ln.is_empty() {
+      sb.write_string("NOTE 0 ")
+      sb.write_string(last_ln)
+      sb.write_char('\n')
+    }
   }
   sb.write_string("UNIT MM X W X CM MR CPMM\n")
   match self.aperture {
