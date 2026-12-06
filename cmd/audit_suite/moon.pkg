@@ -1,5 +1,6 @@
 import {
   "3azy666-ship-it/optics",
+  "moonbitlang/core/env",
 }
 
 pkgtype(kind: "executable")

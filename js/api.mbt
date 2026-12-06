@@ -316,6 +316,51 @@ pub fn gaussian_zmx_json(
 }
 
 ///|
+/// Parse and validate a Zemax `.zmx` prescription, returning canonical millimeter system metadata.
+#export_name("validate_zmx_json")
+pub fn validate_zmx_json(zmx_text : String) -> String {
+  match @optics.LensSystem::from_zmx(strip_bom(zmx_text)) {
+    Err(e) => err_envelope(e)
+    Ok(sys) =>
+      match sys.paraxial_analysis() {
+        Err(e) => err_envelope(e)
+        Ok(parax) => {
+          let summary : Json = {
+            "title": ToJson::to_json(sys.title),
+            "surface_count": ToJson::to_json(sys.surfaces.length()),
+            "wavelength_count": ToJson::to_json(sys.wavelengths.length()),
+            "field_count": ToJson::to_json(sys.fields.length()),
+            "stop_surface": ToJson::to_json(parax.stop_surface),
+            "is_infinite_conjugate": ToJson::to_json(
+              parax.is_infinite_conjugate,
+            ),
+            "primary_wavelength_um": ToJson::to_json(parax.wavelength_um),
+            "enp_diameter_mm": ToJson::to_json(parax.enp_diameter),
+            "efl_mm": ToJson::to_json(parax.efl),
+            "bfl_mm": ToJson::to_json(parax.bfl),
+            "working_f_number": ToJson::to_json(parax.working_f_number),
+          }
+          ok_envelope("summary", summary)
+        }
+      }
+  }
+}
+
+///|
+/// Render a Zemax/CODE V-style ASCII optical engineering report from `.zmx` text.
+#export_name("format_report_text_from_zmx")
+pub fn format_report_text_from_zmx(zmx_text : String) -> String {
+  match @optics.LensSystem::from_zmx(strip_bom(zmx_text)) {
+    Err(e) => err_envelope(e)
+    Ok(sys) =>
+      match sys.format_report_text() {
+        Err(e) => err_envelope(e)
+        Ok(rpt) => rpt
+      }
+  }
+}
+
+///|
 /// Render a self-contained offline HTML Optical Engineering Report from `.zmx` text.
 #export_name("render_report_html_from_zmx")
 pub fn render_report_html_from_zmx(zmx_text : String) -> String {

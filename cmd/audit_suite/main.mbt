@@ -2,8 +2,17 @@
 /// Emit comprehensive deterministic numerical audit JSON across all 6 benchmarks
 /// for cross-backend (JS / Wasm-GC / Native) parity and independent Python+NumPy oracle validation.
 fn main {
+  let names : Array[String] = match @env.get_env_var("OPTICS_BENCHMARK") {
+    Some(single) =>
+      if single.is_empty() || single == "all" {
+        @optics.benchmark_names()
+      } else {
+        [single]
+      }
+    None => @optics.benchmark_names()
+  }
   let records : Array[Json] = []
-  for name in @optics.benchmark_names() {
+  for name in names {
     let sys = @optics.load_benchmark(name).unwrap()
     let snap = sys.analyze(spot_rings=4, mtf_fft_size=64).unwrap()
     // Deterministic probe rays (on-axis marginal, skew ray, off-axis chief & upper marginal)

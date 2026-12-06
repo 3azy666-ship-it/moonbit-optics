@@ -1,0 +1,41 @@
+MoonBit Optics (3azy666-ship-it/optics)
+Copyright 2026 3azy666-ship-it
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+All MoonBit source code, CLI tooling, test suites, HTML/SVG/text renderers,
+and verification scripts in this repository are original clean-room works
+authored for this project, with zero third-party runtime dependencies beyond
+the MoonBit standard library (moonbitlang/core).
+
+-------------------------------------------------------------------------------
+Optical Physics, Glass Catalog & Benchmark Provenance Notices
+-------------------------------------------------------------------------------
+
+1. Clean-Room Implementation & Public Optical Physics Equations
+   All ray-tracing, paraxial Gaussian ABCD, Welford Seidel, Noll Zernike,
+   2D Radix-2 FFT PSF/MTF, Abeles 2x2 multilayer thin-film matrix, Kogelnik-Li
+   Gaussian laser beam ABCD propagation, Damped Least Squares optimization,
+   and Monte Carlo tolerancing algorithms were authored from scratch using
+   standard textbook optical physics equations (Spencer & Murty 1962, Welford
+   1986, Noll 1976, Goodman 2005, Abeles 1950, Kogelnik & Li 1966).
+   No third-party optical engine source code (Zemax OpticStudio, CODE V,
+   OSLO, RayOptics, Optiland, etc.) is copied, derived, or linked.
+
+2. Published Optical Material Sellmeier Constants
+   The 25 built-in optical material dispersion entries in glass.mbt contain
+   only uncopyrightable factual physical measurement constants from publicly
+   published SCHOTT optical glass datasheets and peer-reviewed optics
+   literature (Malitson 1962/1963/1965, Dodge 1984, Tatian 1984, Barnes &
+   Piltch 1979, Salzberg & Villa 1957, Daimon & Masumura 2007, Sultanova et
+   al. 2009). See SOURCES.md for complete citations.
+
+3. Original Clean-Room Benchmark Prescriptions (Apache-2.0)
+   All .zmx prescriptions under examples/ and benchmarks.mbt were authored
+   specifically for moonbit-optics (Fraunhofer achromatic doublet, classic
+   public-domain Cooke triplet and Double Gauss architectures, closed-form
+   aplanatic Ritchey-Chretien telescope, Fused Silica even-asphere laser
+   collimator, aberrated starting doublet, and symmetrical 1:1 finite relay).
+
+4. Offline Verification Tooling (Not Bundled in Runtime)
+   verification/verify_oracle.py uses Python 3 (PSF License) and NumPy
+   (BSD-3-Clause) strictly as an independent offline numerical oracle.

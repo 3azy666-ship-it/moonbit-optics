@@ -10,9 +10,9 @@ permissions:
 
 jobs:
   verify:
-    name: Format, Interface, 3-Backend Tests, Packaging, CLI & Python Oracle
+    name: Format, Interface, 3-Backend Tests, Package Mutants, CLI, Public Consumer & Oracle
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
         with:
@@ -31,10 +31,10 @@ jobs:
           curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
 
-      - name: Verify minimum compiler version (>= 1.0.0-rc1)
+      - name: Enforce minimum compiler version (>= 1.0.0-rc1)
         run: |
           moon version --all
-          moonc -v
+          python3 tools/check-moonc-version.py
 
       - name: Check formatting and generated interface (.mbti)
         run: |
@@ -45,7 +45,7 @@ jobs:
       - name: Typecheck all targets with --deny-warn
         run: moon check --target all --deny-warn
 
-      - name: Run unit and domain tests on JS, Wasm-GC, and Native
+      - name: Run unit, white-box, boundary, and README.mbt.md doc-tests on JS, Wasm-GC, and Native
         run: |
           moon test --target js --deny-warn
           moon test --target wasm-gc --deny-warn
@@ -57,20 +57,30 @@ jobs:
           moon build --target wasm-gc --release --deny-warn
           moon build --target native --release --deny-warn
 
-      - name: Verify Mooncakes package archive and hygiene
-        run: python3 tools/ci_package_check.py
+      - name: Verify Mooncakes package archive & 9 adversarial package mutants
+        run: python3 tools/ci-package.py
+
+      - name: Verify hardened Node CLI consumer contract (encoding, UNIT CM, --exclusive, CJK/cross-CWD)
+        run: python3 tools/ci-consumers.py
+
+      - name: Verify standalone external public-package consumer across JS, Wasm-GC, and Native
+        run: python3 tools/ci-public-consumer.py
 
       - name: Execute runnable CLI examples across backends
         run: |
           moon run cmd/main --target js
           moon run cmd/main --target wasm-gc
+          moon run cmd/main --target native
           moon run cmd/optimize_demo --target js
           moon run cmd/render_layout --target wasm-gc > /tmp/cooke_layout.svg
           head -n 3 /tmp/cooke_layout.svg
           moon run cmd/render_report --target wasm-gc > /tmp/cooke_report.html
           head -n 3 /tmp/cooke_report.html
 
-      - name: Run independent Python+NumPy oracle, 3-backend parity, and Node CLI suite
+      - name: Run independent Python+NumPy oracle & 3-backend numerical parity suite
         run: |
           python3 -m pip install --quiet numpy
           python3 verification/verify_oracle.py
+
+      - name: Assert clean repository working tree
+        run: git diff --exit-code

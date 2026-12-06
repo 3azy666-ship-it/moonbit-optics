@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 "use strict";
 
+const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { TextDecoder } = require("node:util");
@@ -9,30 +10,42 @@ const HELP_TEXT = `moonbit-optics CLI (Pure MoonBit Sequential 3D Optical Ray-Tr
 
 Usage:
   node tools/optics.cjs --help
-  node tools/optics.cjs analyze <lens.zmx|-> [--stdin]
-  node tools/optics.cjs lsa <lens.zmx|-> [--stdin]
-  node tools/optics.cjs field-curves <lens.zmx|-> [--stdin]
-  node tools/optics.cjs encircled-energy <lens.zmx> [field_idx]
-  node tools/optics.cjs poly-mtf <lens.zmx> [field_idx]
-  node tools/optics.cjs gaussian <lens.zmx> <waist_mm> [waist_z_mm] [m2]
-  node tools/optics.cjs transmission <lens.zmx> [--mgf2|--bbar]
-  node tools/optics.cjs through-focus <lens.zmx> <freq_lpmm> <half_span_mm>
-  node tools/optics.cjs tolerance <lens.zmx> [--precision]
-  node tools/optics.cjs mc-tolerance <lens.zmx> [--precision] [trials]
-  node tools/optics.cjs optimize <lens.zmx> [target_efl_mm]
-  node tools/optics.cjs diff <baseline.zmx> <candidate.zmx> [max_efl_drift_mm] [max_rms_increase_mm]
-  node tools/optics.cjs layout <lens.zmx> [output.svg]
-  node tools/optics.cjs spot <lens.zmx> [output.svg]
-  node tools/optics.cjs report <lens.zmx> [output.html]
+  node tools/optics.cjs validate [--stdin] [--out <file> [--exclusive]] <lens.zmx | ->
+  node tools/optics.cjs analyze [--stdin] [--out <file> [--exclusive]] <lens.zmx | ->
+  node tools/optics.cjs lsa [--stdin] [--out <file> [--exclusive]] <lens.zmx | ->
+  node tools/optics.cjs field-curves [--stdin] [--out <file> [--exclusive]] <lens.zmx | ->
+  node tools/optics.cjs encircled-energy [--stdin] [--out <file> [--exclusive]] <lens.zmx | -> [field_idx]
+  node tools/optics.cjs poly-mtf [--stdin] [--out <file> [--exclusive]] <lens.zmx | -> [field_idx]
+  node tools/optics.cjs gaussian [--stdin] [--out <file> [--exclusive]] <lens.zmx | -> <waist_mm> [waist_z_mm] [m2]
+  node tools/optics.cjs transmission [--stdin] [--mgf2|--bbar] [--out <file> [--exclusive]] <lens.zmx | ->
+  node tools/optics.cjs through-focus [--stdin] [--out <file> [--exclusive]] <lens.zmx | -> <freq_lpmm> <half_span_mm>
+  node tools/optics.cjs tolerance [--stdin] [--precision] [--out <file> [--exclusive]] <lens.zmx | ->
+  node tools/optics.cjs mc-tolerance [--stdin] [--precision] [--out <file> [--exclusive]] <lens.zmx | -> [trials]
+  node tools/optics.cjs optimize [--stdin] [--out <file> [--exclusive]] <lens.zmx | -> [target_efl_mm]
+  node tools/optics.cjs diff [--out <file> [--exclusive]] <baseline.zmx> <candidate.zmx> [max_efl_drift_mm] [max_rms_increase_mm]
+  node tools/optics.cjs layout [--stdin] [--exclusive] <lens.zmx | -> [output.svg]
+  node tools/optics.cjs spot [--stdin] [--exclusive] <lens.zmx | -> [output.svg]
+  node tools/optics.cjs report [--stdin] [--exclusive] <lens.zmx | -> [output.html]
+  node tools/optics.cjs rpt [--stdin] [--exclusive] <lens.zmx | -> [output.rpt]
 
-Input encoding:
+Options:
+  --stdin       Read Zemax .zmx prescription from stdin when input argument is '-'
+  --out <file>  Save output to <file> (for JSON commands, also writes stdout)
+  --exclusive   Publish output file atomically via sibling temp + hard link; fail if target exists
+  --precision   Use precision-grade tolerances for tolerance / mc-tolerance
+  --mgf2        Use quarter-wave MgF2 AR coating for transmission
+  --bbar        Use 3-layer Q-H-Q broadband AR coating (Abeles matrix) for transmission
+
+JSON Schema:
+  All JSON responses include "schema": "moonbit.optics.v1".
+
+Input Encoding:
   Strict UTF-8 (optional UTF-8 BOM) or Zemax OpticStudio UTF-16 LE/BE with BOM.
-  Invalid/malformed byte sequences exit 2.
-  Pass '--stdin' with '-' as input path to stream a .zmx prescription from stdin.
+  Empty stdin or malformed byte sequences exit 2.
 
 Exit codes:
-  0  Solved and physically certified (or diff/render succeeded)
-  2  Usage, file/stdin/stdout I/O, UTF-8 decoding, or Zemax input/validation error
+  0  Valid / solved and physically certified / diff passed / report written
+  2  Usage, file/stdin/stdout I/O, encoding, exclusive collision, or Zemax parse/validation error
   3  Optical conservation audit failed or CI regression diff failed
 `;
 
@@ -54,6 +67,10 @@ function loadCore() {
 }
 
 function decodeZmxBytesStrict(raw, label) {
+  if (raw.length === 0) {
+    console.error(`Empty input for Zemax .zmx document in ${label}`);
+    process.exit(2);
+  }
   // Support native Zemax OpticStudio UTF-16 LE (FF FE) and UTF-16 BE (FE FF) files with BOM
   if (raw.length >= 2 && raw[0] === 0xff && raw[1] === 0xfe) {
     if (raw.length % 2 !== 0) {
@@ -103,13 +120,14 @@ function decodeZmxBytesStrict(raw, label) {
 
 function readInputText(filePath, allowStdin) {
   if (allowStdin && filePath === "-") {
+    let raw;
     try {
-      const raw = fs.readFileSync(0);
-      return decodeZmxBytesStrict(raw, "stdin");
+      raw = fs.readFileSync(0);
     } catch (err) {
       console.error(`Failed to read stdin: ${err.message}`);
       process.exit(2);
     }
+    return decodeZmxBytesStrict(raw, "stdin");
   }
   let raw;
   try {
@@ -121,22 +139,109 @@ function readInputText(filePath, allowStdin) {
   return decodeZmxBytesStrict(raw, `'${filePath}'`);
 }
 
-function writeOut(text, outPath, exitCode) {
-  if (outPath) {
+function writeFileOutput(destPath, content, exclusive) {
+  const resolved = path.resolve(destPath);
+  const parent = path.dirname(resolved);
+  if (!exclusive) {
     try {
-      fs.writeFileSync(outPath, text, "utf8");
+      fs.writeFileSync(resolved, content, "utf8");
+      return;
     } catch (err) {
-      console.error(`Failed to write '${outPath}': ${err.message}`);
+      console.error(`Failed to write '${destPath}': ${err.message}`);
       process.exit(2);
     }
-    process.exit(exitCode);
-  } else {
-    process.stdout.on("error", (err) => {
-      console.error(`stdout: ${err.message}`);
-      process.exit(2);
-    });
-    process.stdout.write(text, () => process.exit(exitCode));
   }
+  // Exclusive atomic publish: sibling temp file -> fsync -> close -> hard-link -> unlink temp
+  const tmpName = `.optics-tmp-${process.pid}-${crypto.randomBytes(6).toString("hex")}`;
+  const tmpPath = path.join(parent, tmpName);
+  let fd = null;
+  let linked = false;
+  try {
+    fd = fs.openSync(tmpPath, "wx", 0o644);
+    fs.writeFileSync(fd, content, "utf8");
+    fs.fsyncSync(fd);
+    fs.closeSync(fd);
+    fd = null;
+    fs.linkSync(tmpPath, resolved);
+    linked = true;
+  } catch (err) {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch (_) {}
+    }
+    try {
+      if (fs.existsSync(tmpPath)) {
+        fs.unlinkSync(tmpPath);
+      }
+    } catch (_) {}
+    console.error(`Failed exclusive publish to '${destPath}': ${err.message}`);
+    process.exit(2);
+  }
+  try {
+    fs.unlinkSync(tmpPath);
+  } catch (err) {
+    console.error(
+      `Published '${destPath}' but failed cleaning temp '${tmpPath}': ${err.message}`
+    );
+    process.exit(2);
+  }
+  if (!linked) {
+    process.exit(2);
+  }
+}
+
+function writeStdoutAndExit(text, exitCode) {
+  process.stdout.on("error", (err) => {
+    console.error(`stdout: ${err.message}`);
+    process.exit(2);
+  });
+  process.stdout.write(text, () => {
+    process.exit(exitCode);
+  });
+}
+
+function parseFlags(args) {
+  let allowStdin = false;
+  let exclusive = false;
+  let precision = false;
+  let mgf2 = false;
+  let bbar = false;
+  let outPath = null;
+  const positional = [];
+  for (let i = 0; i < args.length; i++) {
+    const tok = args[i];
+    if (tok === "--stdin") {
+      allowStdin = true;
+    } else if (tok === "--exclusive") {
+      exclusive = true;
+    } else if (tok === "--precision") {
+      precision = true;
+    } else if (tok === "--mgf2") {
+      mgf2 = true;
+    } else if (tok === "--bbar") {
+      bbar = true;
+    } else if (tok === "--out") {
+      if (i + 1 >= args.length) {
+        console.error("--out requires a destination file path");
+        process.exit(2);
+      }
+      outPath = args[++i];
+    } else if (tok.startsWith("--")) {
+      console.error(`Unknown option '${tok}'. Use --help.`);
+      process.exit(2);
+    } else {
+      positional.push(tok);
+    }
+  }
+  return { allowStdin, exclusive, precision, mgf2, bbar, outPath, positional };
+}
+
+function emitJson(resStr, parsed, code, outPath, exclusive) {
+  if (outPath && parsed.ok) {
+    writeFileOutput(outPath, resStr + "\n", exclusive);
+  }
+  writeStdoutAndExit(resStr + "\n", code);
 }
 
 function main() {
@@ -145,148 +250,211 @@ function main() {
     rawArgv.length === 0 ||
     (rawArgv.length === 1 && (rawArgv[0] === "--help" || rawArgv[0] === "-h"))
   ) {
-    writeOut(HELP_TEXT, null, 0);
+    writeStdoutAndExit(HELP_TEXT, 0);
     return;
   }
 
-  const useStdin = rawArgv.includes("--stdin");
-  const precision = rawArgv.includes("--precision");
-  const mgf2 = rawArgv.includes("--mgf2");
-  const bbar = rawArgv.includes("--bbar");
-  const argv = rawArgv.filter(
-    (a) => a !== "--stdin" && a !== "--precision" && a !== "--mgf2" && a !== "--bbar"
-  );
+  const cmd = rawArgv[0];
+  const { allowStdin, exclusive, precision, mgf2, bbar, outPath, positional } =
+    parseFlags(rawArgv.slice(1));
 
-  if (argv.length < 2) {
-    console.error("Missing command or .zmx path. Use --help.");
+  if (positional.length < 1) {
+    console.error(`Missing .zmx path for command '${cmd}'. Use --help.`);
     process.exit(2);
   }
 
-  const cmd = argv[0];
   const core = loadCore();
-  const zmxText = readInputText(argv[1], useStdin);
 
-  if (cmd === "analyze") {
+  if (cmd === "diff") {
+    if (positional.length < 2) {
+      console.error(
+        "Usage: diff <baseline.zmx> <candidate.zmx> [max_efl_drift_mm] [max_rms_increase_mm]"
+      );
+      process.exit(2);
+    }
+    const baseText = readInputText(positional[0], false);
+    const candText = readInputText(positional[1], false);
+    const maxEfl = positional.length >= 3 ? Number(positional[2]) : 0.5;
+    const maxRms = positional.length >= 4 ? Number(positional[3]) : 0.005;
+    if (
+      !Number.isFinite(maxEfl) ||
+      !Number.isFinite(maxRms) ||
+      maxEfl < 0 ||
+      maxRms < 0
+    ) {
+      console.error(
+        "max_efl_drift_mm and max_rms_increase_mm must be finite numbers >= 0"
+      );
+      process.exit(2);
+    }
+    const resStr = core.diff_zmx_json(baseText, candText, maxEfl, maxRms);
+    const parsed = JSON.parse(resStr);
+    const code = !parsed.ok ? 2 : parsed.diff.passed ? 0 : 3;
+    emitJson(resStr, parsed, code, outPath, exclusive);
+    return;
+  }
+
+  const zmxText = readInputText(positional[0], allowStdin);
+
+  if (cmd === "validate") {
+    const resStr = core.validate_zmx_json(zmxText);
+    const parsed = JSON.parse(resStr);
+    emitJson(resStr, parsed, parsed.ok ? 0 : 2, outPath, exclusive);
+  } else if (cmd === "analyze") {
     const resStr = core.analyze_zmx_json(zmxText);
     const parsed = JSON.parse(resStr);
     const code = !parsed.ok ? 2 : parsed.snapshot.audit.certified ? 0 : 3;
-    writeOut(resStr + "\n", null, code);
+    emitJson(resStr, parsed, code, outPath, exclusive);
   } else if (cmd === "lsa") {
     const resStr = core.lsa_zmx_json(zmxText);
     const parsed = JSON.parse(resStr);
-    writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
+    emitJson(resStr, parsed, parsed.ok ? 0 : 2, outPath, exclusive);
   } else if (cmd === "field-curves") {
     const resStr = core.field_curves_zmx_json(zmxText);
     const parsed = JSON.parse(resStr);
-    writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
+    emitJson(resStr, parsed, parsed.ok ? 0 : 2, outPath, exclusive);
   } else if (cmd === "encircled-energy") {
-    const fidx = argv.length >= 3 ? Number(argv[2]) : 0;
+    const fidx = positional.length >= 2 ? Number(positional[1]) : 0;
     if (!Number.isInteger(fidx) || fidx < 0) {
       console.error("field_idx must be a non-negative integer");
       process.exit(2);
     }
     const resStr = core.encircled_energy_zmx_json(zmxText, fidx);
     const parsed = JSON.parse(resStr);
-    writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
+    emitJson(resStr, parsed, parsed.ok ? 0 : 2, outPath, exclusive);
   } else if (cmd === "poly-mtf") {
-    const fidx = argv.length >= 3 ? Number(argv[2]) : 0;
+    const fidx = positional.length >= 2 ? Number(positional[1]) : 0;
     if (!Number.isInteger(fidx) || fidx < 0) {
       console.error("field_idx must be a non-negative integer");
       process.exit(2);
     }
     const resStr = core.poly_mtf_zmx_json(zmxText, fidx);
     const parsed = JSON.parse(resStr);
-    writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
+    emitJson(resStr, parsed, parsed.ok ? 0 : 2, outPath, exclusive);
   } else if (cmd === "gaussian") {
-    if (argv.length < 3) {
+    if (positional.length < 2) {
       console.error("Usage: gaussian <lens.zmx> <waist_mm> [waist_z_mm] [m2]");
       process.exit(2);
     }
-    const waist = Number(argv[2]);
-    const waistZ = argv.length >= 4 ? Number(argv[3]) : 0.0;
-    const m2 = argv.length >= 5 ? Number(argv[4]) : 1.0;
-    if (!Number.isFinite(waist) || waist <= 0 || !Number.isFinite(waistZ) || !Number.isFinite(m2) || m2 < 1.0) {
+    const waist = Number(positional[1]);
+    const waistZ = positional.length >= 3 ? Number(positional[2]) : 0.0;
+    const m2 = positional.length >= 4 ? Number(positional[3]) : 1.0;
+    if (
+      !Number.isFinite(waist) ||
+      waist <= 0 ||
+      !Number.isFinite(waistZ) ||
+      !Number.isFinite(m2) ||
+      m2 < 1.0
+    ) {
       console.error("waist_mm must be > 0, waist_z_mm finite, and m2 >= 1.0");
       process.exit(2);
     }
     const resStr = core.gaussian_zmx_json(zmxText, waist, waistZ, m2);
     const parsed = JSON.parse(resStr);
-    writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
+    emitJson(resStr, parsed, parsed.ok ? 0 : 2, outPath, exclusive);
   } else if (cmd === "transmission") {
     const resStr = bbar
       ? core.transmission_bbar_zmx_json(zmxText)
       : core.transmission_zmx_json(zmxText, mgf2);
     const parsed = JSON.parse(resStr);
-    writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
+    emitJson(resStr, parsed, parsed.ok ? 0 : 2, outPath, exclusive);
   } else if (cmd === "through-focus") {
-    if (argv.length < 4) {
-      console.error("Usage: through-focus <lens.zmx> <freq_lpmm> <half_span_mm>");
+    if (positional.length < 3) {
+      console.error(
+        "Usage: through-focus <lens.zmx> <freq_lpmm> <half_span_mm>"
+      );
       process.exit(2);
     }
-    const freq = Number(argv[2]);
-    const span = Number(argv[3]);
-    if (!Number.isFinite(freq) || freq <= 0 || !Number.isFinite(span) || span <= 0) {
-      console.error("freq_lpmm and half_span_mm must be positive finite numbers");
+    const freq = Number(positional[1]);
+    const span = Number(positional[2]);
+    if (
+      !Number.isFinite(freq) ||
+      freq <= 0 ||
+      !Number.isFinite(span) ||
+      span <= 0
+    ) {
+      console.error(
+        "freq_lpmm and half_span_mm must be positive finite numbers"
+      );
       process.exit(2);
     }
     const resStr = core.through_focus_zmx_json(zmxText, freq, span);
     const parsed = JSON.parse(resStr);
-    writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
+    emitJson(resStr, parsed, parsed.ok ? 0 : 2, outPath, exclusive);
   } else if (cmd === "tolerance") {
     const resStr = core.tolerance_zmx_json(zmxText, precision);
     const parsed = JSON.parse(resStr);
-    writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
+    emitJson(resStr, parsed, parsed.ok ? 0 : 2, outPath, exclusive);
   } else if (cmd === "mc-tolerance") {
-    const trials = argv.length >= 3 ? Number(argv[2]) : 40;
+    const trials = positional.length >= 2 ? Number(positional[1]) : 40;
     if (!Number.isInteger(trials) || trials < 5) {
       console.error("trials must be an integer >= 5");
       process.exit(2);
     }
     const resStr = core.mc_tolerance_zmx_json(zmxText, precision, trials);
     const parsed = JSON.parse(resStr);
-    writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
+    emitJson(resStr, parsed, parsed.ok ? 0 : 2, outPath, exclusive);
   } else if (cmd === "optimize") {
-    const targetEfl = argv.length >= 3 ? Number(argv[2]) : 0.0;
+    const targetEfl = positional.length >= 2 ? Number(positional[1]) : 0.0;
     if (!Number.isFinite(targetEfl)) {
       console.error("target_efl_mm must be a finite number");
       process.exit(2);
     }
     const resStr = core.optimize_zmx_json(zmxText, targetEfl);
     const parsed = JSON.parse(resStr);
-    writeOut(resStr + "\n", null, parsed.ok ? 0 : 2);
-  } else if (cmd === "diff") {
-    if (argv.length < 3) {
-      console.error("Usage: diff <baseline.zmx> <candidate.zmx> [max_efl_drift_mm] [max_rms_increase_mm]");
-      process.exit(2);
-    }
-    const candText = readInputText(argv[2], false);
-    const maxEfl = argv.length >= 4 ? Number(argv[3]) : 0.5;
-    const maxRms = argv.length >= 5 ? Number(argv[4]) : 0.005;
-    const resStr = core.diff_zmx_json(zmxText, candText, maxEfl, maxRms);
-    const parsed = JSON.parse(resStr);
-    const code = !parsed.ok ? 2 : parsed.diff.passed ? 0 : 3;
-    writeOut(resStr + "\n", null, code);
+    emitJson(resStr, parsed, parsed.ok ? 0 : 2, outPath, exclusive);
   } else if (cmd === "layout") {
     const res = core.render_layout_svg_from_zmx(zmxText);
     if (!res.startsWith("<svg")) {
-      writeOut(res + "\n", null, 2);
-      return;
+      process.stderr.write(res + "\n");
+      process.exit(2);
     }
-    writeOut(res, argv[2] || null, 0);
+    const dest = outPath || (positional.length >= 2 ? positional[1] : null);
+    if (dest) {
+      writeFileOutput(dest, res, exclusive);
+      process.exit(0);
+    } else {
+      writeStdoutAndExit(res, 0);
+    }
   } else if (cmd === "spot") {
     const res = core.render_spot_svg_from_zmx(zmxText);
     if (!res.startsWith("<svg")) {
-      writeOut(res + "\n", null, 2);
-      return;
+      process.stderr.write(res + "\n");
+      process.exit(2);
     }
-    writeOut(res, argv[2] || null, 0);
+    const dest = outPath || (positional.length >= 2 ? positional[1] : null);
+    if (dest) {
+      writeFileOutput(dest, res, exclusive);
+      process.exit(0);
+    } else {
+      writeStdoutAndExit(res, 0);
+    }
   } else if (cmd === "report") {
     const res = core.render_report_html_from_zmx(zmxText);
     if (!res.startsWith("<!DOCTYPE html>")) {
-      writeOut(res + "\n", null, 2);
-      return;
+      process.stderr.write(res + "\n");
+      process.exit(2);
     }
-    writeOut(res, argv[2] || null, 0);
+    const dest = outPath || (positional.length >= 2 ? positional[1] : null);
+    if (dest) {
+      writeFileOutput(dest, res, exclusive);
+      process.exit(0);
+    } else {
+      writeStdoutAndExit(res, 0);
+    }
+  } else if (cmd === "rpt") {
+    const res = core.format_report_text_from_zmx(zmxText);
+    if (res.startsWith('{"ok":false')) {
+      process.stderr.write(res + "\n");
+      process.exit(2);
+    }
+    const dest = outPath || (positional.length >= 2 ? positional[1] : null);
+    if (dest) {
+      writeFileOutput(dest, res, exclusive);
+      process.exit(0);
+    } else {
+      writeStdoutAndExit(res, 0);
+    }
   } else {
     console.error(`Unknown command '${cmd}'. Use --help.`);
     process.exit(2);

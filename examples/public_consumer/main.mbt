@@ -1,0 +1,116 @@
+///|
+/// Standalone external public-package consumer importing ONLY the public API of `3azy666-ship-it/optics`.
+/// Exercises Zemax .zmx parsing (including UNIT CM dimensional scaling), full optical analysis,
+/// physical conservation audit, polychromatic MTF, Abeles multilayer BBAR coating, Gaussian laser beam
+/// propagation, DLS lens optimization, precision tolerancing, lossless round-trip diff, and SVG/HTML/RPT export.
+fn main {
+  // 1. Fraunhofer doublet analysis, conservation audit, lossless round-trip & snapshot diff
+  let doub = @optics.load_benchmark("fraunhofer_doublet").unwrap()
+  let snap_a = doub.analyze(spot_rings=4, mtf_fft_size=64).unwrap()
+  let rt = @optics.LensSystem::from_zmx(doub.to_zmx()).unwrap()
+  let snap_b = rt.analyze(spot_rings=4, mtf_fft_size=64).unwrap()
+  let diff = @optics.compare_snapshots(snap_a, snap_b)
+
+  // 2. Centimeter-unit Zemax prescription dimensional equivalence
+  let cm_zmx =
+    #|MODE SEQ
+    #|NAME Centimeter Fraunhofer Doublet
+    #|UNIT CM X W X CM MR CPMM
+    #|ENPD 2.0
+    #|WAVM 1 0.4861327 1.0
+    #|WAVM 2 0.5875618 2.0
+    #|WAVM 3 0.6562725 1.0
+    #|PWAV 2
+    #|FTYP 0
+    #|XFLN 0.0 0.0 0.0
+    #|YFLN 0.0 1.5 3.0
+    #|SURF 0
+    #|  DISZ INFINITY
+    #|SURF 1
+    #|  STOP
+    #|  CURV 0.096963307
+    #|  DISZ 0.45
+    #|  GLAS N-BK7
+    #|  DIAM 1.15
+    #|SURF 2
+    #|  CURV -0.356444732
+    #|  DISZ 0.25
+    #|  GLAS N-F2
+    #|  DIAM 1.15
+    #|SURF 3
+    #|  CURV -0.141336996
+    #|  DISZ 9.8299546
+    #|  DIAM 1.15
+    #|SURF 4
+    #|  DISZ 0.0
+    #|  DIAM 0.8
+  let cm_sys = @optics.LensSystem::from_zmx(cm_zmx).unwrap()
+  let cm_p = cm_sys.paraxial_analysis().unwrap()
+  let cm_efl_err = (cm_p.efl - snap_a.paraxial.efl).abs()
+
+  // 3. Cooke triplet polychromatic MTF, Abeles 3-layer BBAR coating, and Gaussian beam propagation
+  let cooke = @optics.load_benchmark("cooke_triplet").unwrap()
+  let pmtf = cooke.compute_polychromatic_mtf(0, fft_size=64).unwrap()
+  let bbar = @optics.CoatingModel::broadband_ar_3layer(
+    cooke.primary_wavelength_um(),
+  )
+  let ri = cooke.compute_relative_illumination(coating=bbar).unwrap()
+  let beam_in = @optics.GaussianBeamInput::new(
+    1.5,
+    cooke.primary_wavelength_um(),
+  )
+  let gb = cooke.propagate_gaussian_beam(beam_in).unwrap()
+
+  // 4. DLS optimization + precision tolerancing on aberrated doublet
+  let start = @optics.load_benchmark("aberrated_doublet").unwrap()
+  let cfg = @optics.OptimizationConfig::default(
+    [
+      @optics.Curvature(1),
+      @optics.Curvature(2),
+      @optics.Curvature(3),
+      @optics.Thickness(3),
+    ],
+    target_efl_mm=100.0,
+  )
+  let opt = start.optimize_dls(cfg).unwrap()
+  let tol = opt.optimized_system
+    .run_tolerance_analysis(@optics.ToleranceSpec::precision())
+    .unwrap()
+
+  // 5. Offline SVG layout/spot/ray-fan, HTML dashboard, and plain-text .rpt exporters
+  let rc = @optics.load_benchmark("ritchey_chretien").unwrap()
+  let rc_snap = rc.analyze(spot_rings=3, mtf_fft_size=32).unwrap()
+  let svg = @optics.render_layout_svg(rc)
+  let html = @optics.render_report_html(rc).unwrap()
+  let rpt = @optics.format_prescription_report_text(rc, rc_snap)
+
+  let ok = snap_a.audit.certified &&
+    diff.passed &&
+    cm_efl_err < 1.0e-9 &&
+    pmtf.mtf_at_30_lpmm_t > 0.70 &&
+    ri.on_axis_transmittance > 0.97 &&
+    gb.bpp_conservation_rel_err < 1.0e-12 &&
+    opt.improvement_factor > 5.0 &&
+    opt.optimized_system.audit_system().unwrap().certified &&
+    tol.as_built_rss_rms_mm >= tol.nominal_mean_rms_mm &&
+    rc_snap.audit.certified &&
+    svg.has_prefix("<svg ") &&
+    html.has_prefix("<!DOCTYPE html>") &&
+    rpt.contains("Audit Certificate            : CERTIFIED")
+
+  let payload : Json = {
+    "ok": ToJson::to_json(ok),
+    "doublet_efl_mm": ToJson::to_json(snap_a.paraxial.efl),
+    "cm_efl_err_mm": ToJson::to_json(cm_efl_err),
+    "round_trip_passed": ToJson::to_json(diff.passed),
+    "cooke_poly_mtf30_t": ToJson::to_json(pmtf.mtf_at_30_lpmm_t),
+    "cooke_bbar_transmittance": ToJson::to_json(ri.on_axis_transmittance),
+    "gaussian_output_waist_mm": ToJson::to_json(gb.output_waist_mm),
+    "dls_improvement_factor": ToJson::to_json(opt.improvement_factor),
+    "rc_certified": ToJson::to_json(rc_snap.audit.certified),
+    "svg_bytes": ToJson::to_json(svg.length()),
+    "html_bytes": ToJson::to_json(html.length()),
+    "rpt_bytes": ToJson::to_json(rpt.length()),
+  }
+  println(payload.stringify())
+}

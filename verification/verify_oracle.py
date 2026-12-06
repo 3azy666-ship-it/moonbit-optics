@@ -18,6 +18,7 @@ Verifies:
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import os
@@ -591,6 +592,45 @@ def main() -> int:
             assert gb["bpp_conservation_rel_err"] < 1e-13
         print(f"[PASS] Python+NumPy Complex ABCD Gaussian Beam Oracle: max abs err = {max_gauss_err:.3e}")
 
+        # Independent Python+NumPy Abeles 2x2 dielectric multilayer thin-film oracle (3-layer Q-H-Q BBAR)
+        def abeles_normal_r(n_inc: float, n_sub: float, layers: list[tuple[float, float]], lam_um: float, rev: bool) -> float:
+            seq = list(reversed(layers)) if rev else list(layers)
+            M = np.eye(2, dtype=complex)
+            for n_l, d_um in seq:
+                delta = 2.0 * math.pi * n_l * d_um / lam_um
+                c = math.cos(delta)
+                s = math.sin(delta)
+                M = M @ np.array([[c, 1j * s / n_l], [1j * n_l * s, c]], dtype=complex)
+            num = n_inc * M[0, 0] + n_inc * n_sub * M[0, 1] - M[1, 0] - n_sub * M[1, 1]
+            den = n_inc * M[0, 0] + n_inc * n_sub * M[0, 1] + M[1, 0] + n_sub * M[1, 1]
+            return float(abs(num / den) ** 2)
+
+        # Tiny-aperture N-BK7/N-F2 cemented doublet (all rays hit at normal incidence to <1e-9 rad)
+        lam_c = LAMBDA_D
+        bbar_layers = [
+            (1.38, lam_c / (4.0 * 1.38)),
+            (2.05, lam_c / (2.0 * 2.05)),
+            (1.65, lam_c / (4.0 * 1.65)),
+        ]
+        n_bk7 = glass_n("N-BK7", lam_c)
+        n_f2 = glass_n("N-F2", lam_c)
+        r_s1 = abeles_normal_r(1.0, n_bk7, bbar_layers, lam_c, False)
+        r_s2 = ((n_bk7 - n_f2) / (n_bk7 + n_f2)) ** 2
+        r_s3 = abeles_normal_r(n_f2, 1.0, bbar_layers, lam_c, True)
+        t_bbar_py = (1.0 - r_s1) * (1.0 - r_s2) * (1.0 - r_s3)
+        tiny_epd_zmx = (ROOT / "examples" / "fraunhofer_doublet.zmx").read_text(encoding="utf-8").replace("ENPD 20.0", "ENPD 0.0001")
+        p_tiny = subprocess.run([node, cli, "transmission", "--bbar", "--stdin", "-"], input=tiny_epd_zmx.encode("utf-8"), capture_output=True)
+        assert p_tiny.returncode == 0
+        mbt_bbar_t = json.loads(p_tiny.stdout.decode("utf-8"))["relative_illumination"]["on_axis_transmittance"]
+        abeles_err = abs(mbt_bbar_t - t_bbar_py)
+        assert abeles_err < 1e-12, f"Abeles 2x2 BBAR oracle mismatch: mbt={mbt_bbar_t} py={t_bbar_py}"
+        print(f"[PASS] Python+NumPy Abeles 2x2 Multilayer BBAR Oracle: T={t_bbar_py:.6f}, abs err = {abeles_err:.3e}")
+
+        # Verbatim OSI Apache-2.0 LICENSE integrity check
+        lic_sha = hashlib.sha256((ROOT / "LICENSE").read_bytes()).hexdigest()
+        assert lic_sha == "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30", f"LICENSE sha256 mismatch: {lic_sha}"
+        print("[PASS] Official OSI Apache-2.0 LICENSE SHA-256 exact match")
+
         # UTF-16 LE BOM (OpticStudio native encoding) + UNIT CM equivalence via Node CLI
         with tempfile.TemporaryDirectory() as td:
             # Build an equivalent UNIT CM Fraunhofer doublet with OpticStudio metadata & UTF-16 LE BOM
@@ -601,48 +641,56 @@ def main() -> int:
                     text=True,
                 ).stdout
             )["snapshot"]
-            cm_lines = []
-            in_surf0 = False
-            for raw in (ROOT / "examples" / "fraunhofer_doublet.zmx").read_text(encoding="utf-8").splitlines():
-                toks = raw.strip().split()
-                if not toks:
-                    continue
-                kw = toks[0].upper()
-                if kw == "UNIT":
-                    cm_lines.append("UNIT CM X W X CM MR CPMM")
-                elif kw == "ENPD":
-                    cm_lines.append(f"ENPD {float(toks[1]) / 10.0:.12g}")
-                elif kw == "SURF":
-                    in_surf0 = toks[1] == "0"
-                    cm_lines.append(raw)
-                elif kw == "CURV":
-                    cm_lines.append(f"  CURV {float(toks[1]) * 10.0:.16g}")
-                elif kw == "DISZ":
-                    if in_surf0 or toks[1].upper().startswith("INF"):
-                        cm_lines.append("  DISZ INFINITY")
+            # Verify UNIT CM, IN, and METER + UTF-16LE/BE OpticStudio CLI equivalence
+            max_unit_efl_diff = 0.0
+            for utok, scale, enc_bom, enc_name in [
+                ("CM", 10.0, b"\xff\xfe", "utf-16-le"),
+                ("IN", 25.4, b"\xfe\xff", "utf-16-be"),
+                ("METER", 1000.0, b"\xef\xbb\xbf", "utf-8"),
+            ]:
+                u_lines = []
+                in_surf0 = False
+                for raw in (ROOT / "examples" / "fraunhofer_doublet.zmx").read_text(encoding="utf-8").splitlines():
+                    toks = raw.strip().split()
+                    if not toks:
+                        continue
+                    kw = toks[0].upper()
+                    if kw == "UNIT":
+                        u_lines.append(f"UNIT {utok} X W X CM MR CPMM")
+                    elif kw == "ENPD":
+                        u_lines.append(f"ENPD {float(toks[1]) / scale:.15g}")
+                    elif kw == "SURF":
+                        in_surf0 = toks[1] == "0"
+                        u_lines.append(raw)
+                    elif kw == "CURV":
+                        u_lines.append(f"  CURV {float(toks[1]) * scale:.16g}")
+                    elif kw == "DISZ":
+                        if in_surf0 or toks[1].upper().startswith("INF"):
+                            u_lines.append("  DISZ INFINITY")
+                        else:
+                            u_lines.append(f"  DISZ {float(toks[1]) / scale:.15g}")
+                    elif kw == "DIAM":
+                        u_lines.append(f"  DIAM {float(toks[1]) / scale:.15g}")
                     else:
-                        cm_lines.append(f"  DISZ {float(toks[1]) / 10.0:.12g}")
-                elif kw == "DIAM":
-                    cm_lines.append(f"  DIAM {float(toks[1]) / 10.0:.12g}")
-                else:
-                    cm_lines.append(raw)
-            cm_lines.append("! Trailing zero-weight OpticStudio WAVM slot")
-            cm_text = "\n".join(cm_lines) + "\n"
-            cm_utf16_path = Path(td) / "doublet_cm_utf16le.zmx"
-            cm_utf16_path.write_bytes(b"\xff\xfe" + cm_text.encode("utf-16-le"))
-            p_cm = subprocess.run([node, cli, "analyze", str(cm_utf16_path)], capture_output=True, text=True)
-            assert p_cm.returncode == 0, f"UNIT CM UTF-16LE CLI failed: {p_cm.stderr}"
-            cm_snap = json.loads(p_cm.stdout)["snapshot"]
-            assert cm_snap["audit"]["certified"] is True
-            efl_diff = abs(cm_snap["paraxial"]["efl"] - mm_snap["paraxial"]["efl"])
-            assert efl_diff < 1e-9, f"UNIT CM EFL mismatch: cm={cm_snap['paraxial']['efl']} mm={mm_snap['paraxial']['efl']}"
-            assert abs(cm_snap["paraxial"]["bfl"] - mm_snap["paraxial"]["bfl"]) < 1e-9
-            assert abs(cm_snap["spot"]["mean_rms_radius_mm"] - mm_snap["spot"]["mean_rms_radius_mm"]) < 1e-9
+                        u_lines.append(raw)
+                u_lines.append("! Trailing OpticStudio comment")
+                u_text = "\n".join(u_lines) + "\n"
+                u_path = Path(td) / f"doublet_{utok.lower()}.zmx"
+                u_path.write_bytes(enc_bom + u_text.encode(enc_name))
+                p_u = subprocess.run([node, cli, "analyze", str(u_path)], capture_output=True, text=True)
+                assert p_u.returncode == 0, f"UNIT {utok} CLI failed: {p_u.stderr}"
+                u_snap = json.loads(p_u.stdout)["snapshot"]
+                assert u_snap["audit"]["certified"] is True
+                efl_diff = abs(u_snap["paraxial"]["efl"] - mm_snap["paraxial"]["efl"])
+                max_unit_efl_diff = max(max_unit_efl_diff, efl_diff)
+                assert efl_diff < 1e-9, f"UNIT {utok} EFL mismatch: u={u_snap['paraxial']['efl']} mm={mm_snap['paraxial']['efl']}"
+                assert abs(u_snap["paraxial"]["bfl"] - mm_snap["paraxial"]["bfl"]) < 1e-9
+                assert abs(u_snap["spot"]["mean_rms_radius_mm"] - mm_snap["spot"]["mean_rms_radius_mm"]) < 1e-9
             # Unsupported UNIT must exit 2 (never silently certify!)
             bad_u_path = Path(td) / "bad_unit.zmx"
             bad_u_path.write_text("UNIT FURLONG X W X CM MR CPMM\n" + (ROOT / "examples" / "fraunhofer_doublet.zmx").read_text(encoding="utf-8"), encoding="utf-8")
             assert subprocess.run([node, cli, "analyze", str(bad_u_path)], capture_output=True).returncode == 2
-            print(f"[PASS] UNIT CM + UTF-16LE OpticStudio ZMX CLI parity: EFL diff = {efl_diff:.3e} mm")
+            print(f"[PASS] UNIT CM/IN/METER + UTF-16LE/BE/UTF-8 BOM OpticStudio CLI parity: max EFL diff = {max_unit_efl_diff:.3e} mm")
 
         # Layout SVG + Report HTML write
         with tempfile.TemporaryDirectory() as td:
