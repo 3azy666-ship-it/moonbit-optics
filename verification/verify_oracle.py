@@ -591,6 +591,59 @@ def main() -> int:
             assert gb["bpp_conservation_rel_err"] < 1e-13
         print(f"[PASS] Python+NumPy Complex ABCD Gaussian Beam Oracle: max abs err = {max_gauss_err:.3e}")
 
+        # UTF-16 LE BOM (OpticStudio native encoding) + UNIT CM equivalence via Node CLI
+        with tempfile.TemporaryDirectory() as td:
+            # Build an equivalent UNIT CM Fraunhofer doublet with OpticStudio metadata & UTF-16 LE BOM
+            mm_snap = json.loads(
+                subprocess.run(
+                    [node, cli, "analyze", str(ROOT / "examples" / "fraunhofer_doublet.zmx")],
+                    capture_output=True,
+                    text=True,
+                ).stdout
+            )["snapshot"]
+            cm_lines = []
+            in_surf0 = False
+            for raw in (ROOT / "examples" / "fraunhofer_doublet.zmx").read_text(encoding="utf-8").splitlines():
+                toks = raw.strip().split()
+                if not toks:
+                    continue
+                kw = toks[0].upper()
+                if kw == "UNIT":
+                    cm_lines.append("UNIT CM X W X CM MR CPMM")
+                elif kw == "ENPD":
+                    cm_lines.append(f"ENPD {float(toks[1]) / 10.0:.12g}")
+                elif kw == "SURF":
+                    in_surf0 = toks[1] == "0"
+                    cm_lines.append(raw)
+                elif kw == "CURV":
+                    cm_lines.append(f"  CURV {float(toks[1]) * 10.0:.16g}")
+                elif kw == "DISZ":
+                    if in_surf0 or toks[1].upper().startswith("INF"):
+                        cm_lines.append("  DISZ INFINITY")
+                    else:
+                        cm_lines.append(f"  DISZ {float(toks[1]) / 10.0:.12g}")
+                elif kw == "DIAM":
+                    cm_lines.append(f"  DIAM {float(toks[1]) / 10.0:.12g}")
+                else:
+                    cm_lines.append(raw)
+            cm_lines.append("! Trailing zero-weight OpticStudio WAVM slot")
+            cm_text = "\n".join(cm_lines) + "\n"
+            cm_utf16_path = Path(td) / "doublet_cm_utf16le.zmx"
+            cm_utf16_path.write_bytes(b"\xff\xfe" + cm_text.encode("utf-16-le"))
+            p_cm = subprocess.run([node, cli, "analyze", str(cm_utf16_path)], capture_output=True, text=True)
+            assert p_cm.returncode == 0, f"UNIT CM UTF-16LE CLI failed: {p_cm.stderr}"
+            cm_snap = json.loads(p_cm.stdout)["snapshot"]
+            assert cm_snap["audit"]["certified"] is True
+            efl_diff = abs(cm_snap["paraxial"]["efl"] - mm_snap["paraxial"]["efl"])
+            assert efl_diff < 1e-9, f"UNIT CM EFL mismatch: cm={cm_snap['paraxial']['efl']} mm={mm_snap['paraxial']['efl']}"
+            assert abs(cm_snap["paraxial"]["bfl"] - mm_snap["paraxial"]["bfl"]) < 1e-9
+            assert abs(cm_snap["spot"]["mean_rms_radius_mm"] - mm_snap["spot"]["mean_rms_radius_mm"]) < 1e-9
+            # Unsupported UNIT must exit 2 (never silently certify!)
+            bad_u_path = Path(td) / "bad_unit.zmx"
+            bad_u_path.write_text("UNIT FURLONG X W X CM MR CPMM\n" + (ROOT / "examples" / "fraunhofer_doublet.zmx").read_text(encoding="utf-8"), encoding="utf-8")
+            assert subprocess.run([node, cli, "analyze", str(bad_u_path)], capture_output=True).returncode == 2
+            print(f"[PASS] UNIT CM + UTF-16LE OpticStudio ZMX CLI parity: EFL diff = {efl_diff:.3e} mm")
+
         # Layout SVG + Report HTML write
         with tempfile.TemporaryDirectory() as td:
             svg_out = Path(td) / "layout.svg"

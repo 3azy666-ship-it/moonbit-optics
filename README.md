@@ -10,7 +10,7 @@
 
 ## Core Capabilities
 
-1. **Zemax `.zmx` Prescription I/O & Validation** (`zmx_parser.mbt`, `zmx_writer.mbt`, `validate.mbt`): Parses standard sequential keywords (`ENPD`, `FNUM`, `WAVM`, `PWAV`, `FTYP 0|1`, `XFLN`, `YFLN`, `SURF`, `TYPE STANDARD|EVENASPH`, `CURV`, `RADI`, `DISZ`, `GLAS`, `DIAM`, `CONI`, `PARM 2..5`, `STOP`, `COMM`, `DECE`, `TILT`, `MODEL`, `SELLMEIER`) with 1-based line/keyword diagnostics and lossless `to_zmx()` round-trip serialization.
+1. **Zemax `.zmx` Prescription I/O & Validation** (`zmx_parser.mbt`, `zmx_writer.mbt`, `validate.mbt`): Parses standard OpticStudio sequential prescriptions (`UNIT MM|CM|IN|METER` with full dimensional scaling of curvatures, thicknesses, apertures, decenters, object/image heights, and even-asphere `A4..A10` as `scale^-(3,5,7,9)` to canonical mm; `ENPD`, `FNUM`/`WFNO`, `FLOA` float-by-stop-size, `OBNA`, `APTP`; `WAVM` with zero-weight slot filtering, `PWAV`; `FTYP 0|1|2`, `XFLN`/`YFLN`; `SURF`, `TYPE STANDARD|EVENASPH`, `CURV`, `RADI`, `DISZ`, `GLAS` including catalog/model/`___BLANK`/`nd,vd` fallback, `DIAM`/`SDIA`/`CLAP` including auto `DIAM 0`, `CONI`, `PARM 2..5`, `STOP`, `DECE`, `TILT`, plus UTF-8 BOM and native OpticStudio UTF-16 LE/BE BOM in CLI). Explicitly rejects unsupported `UNIT`, `MODE NSC`, `AFOC 1`, `TELE 1`, `MNUM > 1`, `FTYP >= 3`, annular/non-circular obscurations, and non-zero unsupported `PARM` terms with 1-based line/keyword diagnostics; lossless `to_zmx()` round-trip serialization.
 2. **25-Material Published Sellmeier Catalog** (`glass.mbt`): Schott optical glasses (`N-BK7`, `N-K5`, `N-SK2`, `N-SK16`, `N-LAK9`, `N-LAF2`, `N-BAF10`, `N-BAK4`, `N-FK51A`, `N-F2`, `N-SF2`, `N-SF5`, `N-SF6`, `N-SF11`, `N-SF57`, `N-LASF9`) and UV/VIS/IR materials (`FUSED-SILICA`, `CAF2`, `SAPPHIRE`, `MGF2`, `ZNSE`, `GERMANIUM`, `SILICON`, `PMMA`, `WATER`), plus analytical `dn/dlambda`, group index, Abbe number `Vd`, and partial dispersion `Pg,F`.
 3. **Paraxial ABCD, Seidel Aberrations, Gaussian Laser Beams & 3D Skew Ray Tracing** (`paraxial.mbt`, `gaussian.mbt`, `raytrace.mbt`):
    - Unimodular reduced-coordinate ABCD (`det = 1`) across refractive and mirror trains, exact ENP/EXP imaging, finite/infinite conjugates, Lagrange invariant tracking, and analytical paraxial/best-focus solvers (`solve_paraxial_focus`, `solve_best_focus`).
@@ -85,7 +85,7 @@ node tools/optics.cjs spot examples/fraunhofer_doublet.zmx doublet_spot.svg
 node tools/optics.cjs report examples/ritchey_chretien.zmx rc_report.html
 ```
 
-CLI contract: JSON outputs carry `"schema": "moonbit.optics.v1"`. Inputs are decoded as strict UTF-8 (single optional leading UTF-8 BOM accepted; invalid UTF-8 bytes exit `2`). Exit codes: `0` = certified / passed, `2` = usage / I/O / UTF-8 / parse / validation error, `3` = failed conservation audit or CI regression diff.
+CLI contract: JSON outputs carry `"schema": "moonbit.optics.v1"`. Inputs are decoded as strict UTF-8 (optional UTF-8 BOM) or native OpticStudio UTF-16 LE/BE with BOM; malformed bytes exit `2`. Exit codes: `0` = certified / passed, `2` = usage / I/O / UTF-8 / parse / validation error, `3` = failed conservation audit or CI regression diff.
 
 ### Library API Snippet
 
@@ -124,8 +124,8 @@ Measured results on `moonc v1.0.0-rc1+3c0520448`:
 | `finite_relay` | 1:1 symmetric relay (`m=-1.0`, `S2=S5=CT=0`) | 54.274 | f/6.78 | 15.36 um | 0.8294 | Yes |
 
 - **3-Backend Cross-Parity (JS vs Wasm-GC vs Native)**: max absolute difference `2.22e-16` (1 ULP)
-- **Independent Python + NumPy Oracle (all 7 benchmarks)**: max paraxial error `3.41e-13`, max Seidel error `6.25e-17`, max 3D ray-trace error `1.14e-13`, max complex ABCD Gaussian beam error `7.71e-14`
-- **Unit & Domain Test Suite**: **58/58** passed across JS, Wasm-GC, and Native (`--deny-warn`)
+- **Independent Python + NumPy Oracle (all 7 benchmarks)**: max paraxial error `3.41e-13`, max Seidel error `6.25e-17`, max 3D ray-trace error `1.14e-13`, max complex ABCD Gaussian beam error `7.71e-14`, `UNIT CM` + UTF-16 LE OpticStudio CLI EFL diff `0.000e+00 mm`
+- **Unit & Domain Test Suite**: **62/62** passed across JS, Wasm-GC, and Native (`--deny-warn`)
 
 ---
 
@@ -144,7 +144,7 @@ Measured results on `moonc v1.0.0-rc1+3c0520448`:
 | `svg.mbt` / `report_html.mbt` | Zero-dependency layout/spot/MTF/aberration/ray-fan SVG charts and offline HTML engineering report |
 | `cmd/*` | 5 runnable MoonBit executables (`main`, `optimize_demo`, `render_layout`, `render_report`, `audit_suite`) |
 | `js/` / `tools/optics.cjs` / `tools/ci_package_check.py` | CommonJS exports, 15-subcommand Node CLI (`--bbar`, `--stdin`, UTF-8/BOM), archive hygiene checker |
-| `*_test.mbt` / `verification/verify_oracle.py` | 58 multi-backend tests and independent Python+NumPy oracle parity suite |
+| `*_test.mbt` / `verification/verify_oracle.py` | 62 multi-backend tests (incl. `UNIT CM/IN/METER` & OpticStudio compat) and Python+NumPy oracle |
 
 ## Explicit Boundaries
 

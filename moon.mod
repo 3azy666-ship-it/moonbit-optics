@@ -1,6 +1,6 @@
 name = "3azy666-ship-it/optics"
 
-version = "0.2.0"
+version = "0.2.1"
 
 readme = "README.md"
 
