@@ -41,6 +41,7 @@ pub fn LensSystem::audit_system(
   let mut max_snell = 0.0
   let mut max_rev_pos = 0.0
   let mut max_rev_dir = 0.0
+  let mut rev_failures : Int32 = 0
   let mut audited : Int32 = 0
 
   for f_idx in 0..<self.fields.length() {
@@ -64,7 +65,7 @@ pub fn LensSystem::audit_system(
                     max_rev_dir = de
                   }
                 }
-                Err(_) => ()
+                Err(_) => rev_failures += 1
               }
             }
           Err(_) => ()
@@ -115,9 +116,11 @@ pub fn LensSystem::audit_system(
   }
 
   let ok_snell = max_snell < 1.0e-12
-  let ok_rev = max_rev_pos < 1.0e-8 && max_rev_dir < 1.0e-9
+  let ok_rev = rev_failures == 0 && max_rev_pos < 1.0e-8 && max_rev_dir < 1.0e-9
   let ok_lagrange = parax.max_lagrange_drift < 1.0e-12
-  let ok_parax = parax_rel_err < 1.0e-6
+  let ok_parax = parax.efl.is_finite() &&
+    parax.efl.abs() > 1.0e-9 &&
+    parax_rel_err < 1.0e-6
   let ok_parseval = mtf.parseval_rel_err < 1.0e-11
   let certified = audited > 0 &&
     ok_snell &&

@@ -88,6 +88,26 @@ pub fn render_layout_svg(
   let zs = sys.surface_vertex_z()
   let n_surf = sys.surfaces.length()
   let last_opt = n_surf - 2
+  let ctx_opt = match sys.prepare_trace_context() {
+    Ok(c) => Some(c)
+    Err(_) => None
+  }
+  let fallback_sd = match ctx_opt {
+    Some(c) => {
+      let r = 0.55 * c.paraxial().enp_diameter
+      if r > 1.0 {
+        r
+      } else {
+        5.0
+      }
+    }
+    None => 5.0
+  }
+  let draw_sd = Array::make(n_surf, fallback_sd)
+  for i in 0..<n_surf {
+    let sd = sys.surfaces[i].semi_diameter
+    draw_sd[i] = if sd > 0.0 { sd } else { fallback_sd }
+  }
 
   // Compute physical bounding box across all surfaces and traced rays
   let mut z_min = zs[1]
@@ -95,6 +115,7 @@ pub fn render_layout_svg(
   let mut y_max = 1.0
   for i in 1..<n_surf {
     let s = sys.surfaces[i]
+    let sd_i = draw_sd[i]
     let z0 = zs[i]
     if z0 < z_min {
       z_min = z0
@@ -102,10 +123,10 @@ pub fn render_layout_svg(
     if z0 > z_max {
       z_max = z0
     }
-    if s.semi_diameter > y_max {
-      y_max = s.semi_diameter
+    if sd_i > y_max {
+      y_max = sd_i
     }
-    match surface_sag(s, s.semi_diameter) {
+    match surface_sag(s, sd_i) {
       Ok(sag) => {
         let ze = z0 + sag
         if ze < z_min {
@@ -183,20 +204,14 @@ pub fn render_layout_svg(
     }
     if is_glass && i < last_opt {
       let s_next = sys.surfaces[i + 1]
-      let r_edge = if s.semi_diameter > s_next.semi_diameter {
-        s.semi_diameter
-      } else {
-        s_next.semi_diameter
-      }
+      let sd_i = draw_sd[i]
+      let sd_next = draw_sd[i + 1]
+      let r_edge = if sd_i > sd_next { sd_i } else { sd_next }
       sb.write_string("  <polygon points=\"")
       // Front surface from -r_edge to +r_edge
       for k in 0..<=samples {
         let y = -r_edge + 2.0 * r_edge * k.to_double() / samples.to_double()
-        let r_clamp = if y.abs() < s.semi_diameter {
-          y.abs()
-        } else {
-          s.semi_diameter
-        }
+        let r_clamp = if y.abs() < sd_i { y.abs() } else { sd_i }
         let sag = match surface_sag(s, r_clamp) {
           Ok(v) => v
           Err(_) => 0.0
@@ -210,11 +225,7 @@ pub fn render_layout_svg(
       let mut k = samples
       while k >= 0 {
         let y = -r_edge + 2.0 * r_edge * k.to_double() / samples.to_double()
-        let r_clamp = if y.abs() < s_next.semi_diameter {
-          y.abs()
-        } else {
-          s_next.semi_diameter
-        }
+        let r_clamp = if y.abs() < sd_next { y.abs() } else { sd_next }
         let sag = match surface_sag(s_next, r_clamp) {
           Ok(v) => v
           Err(_) => 0.0
@@ -229,11 +240,11 @@ pub fn render_layout_svg(
         "\" fill=\"#bae6fd\" fill-opacity=\"0.42\" stroke=\"#0284c7\" stroke-width=\"1.6\"/>\n",
       )
     } else if s.glass == Mirror {
+      let sd_i = draw_sd[i]
       // Draw reflective mirror curve with thick dark metallic backing
       sb.write_string("  <polyline points=\"")
       for k in 0..<=samples {
-        let y = -s.semi_diameter +
-          2.0 * s.semi_diameter * k.to_double() / samples.to_double()
+        let y = -sd_i + 2.0 * sd_i * k.to_double() / samples.to_double()
         let sag = match surface_sag(s, y.abs()) {
           Ok(v) => v
           Err(_) => 0.0
@@ -250,13 +261,14 @@ pub fn render_layout_svg(
 
     // Aperture stop tick bars
     if s.is_stop {
-      let sag_edge = match surface_sag(s, s.semi_diameter) {
+      let sd_i = draw_sd[i]
+      let sag_edge = match surface_sag(s, sd_i) {
         Ok(v) => v
         Err(_) => 0.0
       }
       let sx = map_z(zs[i] + sag_edge)
-      let y_top = map_y(s.semi_diameter)
-      let y_bot = map_y(-s.semi_diameter)
+      let y_top = map_y(sd_i)
+      let y_bot = map_y(-sd_i)
       let tick = 14.0
       sb.write_string("  <line x1=\"")
       sb.write_string(fmt_fixed(sx, 2))
@@ -304,7 +316,11 @@ pub fn render_layout_svg(
     let color = field_ray_color(f_idx)
     let f = sys.fields[f_idx]
     for py in py_fan {
-      match sys.trace_ray(f_idx, 0.0, py) {
+      let tr_res = match ctx_opt {
+        Some(c) => c.trace_ray(f_idx, 0.0, py)
+        None => sys.trace_ray(f_idx, 0.0, py)
+      }
+      match tr_res {
         Ok(tr) =>
           if tr.failed_surface == -1 && !tr.tir && !tr.hits.is_empty() {
             sb.write_string("  <polyline points=\"")

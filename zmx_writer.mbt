@@ -89,7 +89,7 @@ pub fn LensSystem::to_zmx(self : LensSystem) -> String {
     sb.write_string(s.curvature.to_string())
     sb.write_char('\n')
     sb.write_string("  DISZ ")
-    if i == 0 && s.thickness >= 1.0e10 {
+    if i == 0 && s.thickness >= 1.0e9 {
       sb.write_string("INFINITY\n")
     } else {
       sb.write_string(s.thickness.to_string())

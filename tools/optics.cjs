@@ -26,7 +26,8 @@ Usage:
   node tools/optics.cjs report <lens.zmx> [output.html]
 
 Input encoding:
-  Strict UTF-8 (optional single leading UTF-8 BOM accepted). Invalid UTF-8 bytes exit 2.
+  Strict UTF-8 (optional UTF-8 BOM) or Zemax OpticStudio UTF-16 LE/BE with BOM.
+  Invalid/malformed byte sequences exit 2.
   Pass '--stdin' with '-' as input path to stream a .zmx prescription from stdin.
 
 Exit codes:
@@ -52,7 +53,46 @@ function loadCore() {
   process.exit(2);
 }
 
-function decodeUtf8Strict(raw, label) {
+function decodeZmxBytesStrict(raw, label) {
+  // Support native Zemax OpticStudio UTF-16 LE (FF FE) and UTF-16 BE (FE FF) files with BOM
+  if (raw.length >= 2 && raw[0] === 0xff && raw[1] === 0xfe) {
+    if (raw.length % 2 !== 0) {
+      console.error(`Invalid UTF-16LE byte length in ${label}`);
+      process.exit(2);
+    }
+    try {
+      const text = new TextDecoder("utf-16le", { fatal: true }).decode(
+        raw.subarray(2)
+      );
+      if (text.includes("\u0000")) {
+        console.error(`Unexpected NUL code unit in UTF-16LE ${label}`);
+        process.exit(2);
+      }
+      return text;
+    } catch (err) {
+      console.error(`Invalid UTF-16LE in ${label}: ${err.message}`);
+      process.exit(2);
+    }
+  }
+  if (raw.length >= 2 && raw[0] === 0xfe && raw[1] === 0xff) {
+    if (raw.length % 2 !== 0) {
+      console.error(`Invalid UTF-16BE byte length in ${label}`);
+      process.exit(2);
+    }
+    try {
+      const text = new TextDecoder("utf-16be", { fatal: true }).decode(
+        raw.subarray(2)
+      );
+      if (text.includes("\u0000")) {
+        console.error(`Unexpected NUL code unit in UTF-16BE ${label}`);
+        process.exit(2);
+      }
+      return text;
+    } catch (err) {
+      console.error(`Invalid UTF-16BE in ${label}: ${err.message}`);
+      process.exit(2);
+    }
+  }
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(raw);
   } catch (err) {
@@ -65,7 +105,7 @@ function readInputText(filePath, allowStdin) {
   if (allowStdin && filePath === "-") {
     try {
       const raw = fs.readFileSync(0);
-      return decodeUtf8Strict(raw, "stdin");
+      return decodeZmxBytesStrict(raw, "stdin");
     } catch (err) {
       console.error(`Failed to read stdin: ${err.message}`);
       process.exit(2);
@@ -78,7 +118,7 @@ function readInputText(filePath, allowStdin) {
     console.error(`Failed to read file '${filePath}': ${err.message}`);
     process.exit(2);
   }
-  return decodeUtf8Strict(raw, `'${filePath}'`);
+  return decodeZmxBytesStrict(raw, `'${filePath}'`);
 }
 
 function writeOut(text, outPath, exitCode) {

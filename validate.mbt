@@ -93,13 +93,16 @@ pub fn LensSystem::validate(self : LensSystem) -> Result[Unit, OpticsError] {
     if !s.conic.is_finite() {
       return Err(ValidationError(i, "non-finite conic constant"))
     }
-    if !s.semi_diameter.is_finite() ||
-      (i > 0 && i < n_surf - 1 && s.semi_diameter <= 0.0) {
+    if !s.semi_diameter.is_finite() || s.semi_diameter < 0.0 {
       return Err(
-        ValidationError(
-          i, "optical surface semi-diameter must be positive finite",
-        ),
+        ValidationError(i, "surface semi-diameter must be non-negative finite"),
       )
+    }
+    if !s.decenter_x.is_finite() ||
+      !s.decenter_y.is_finite() ||
+      !s.tilt_x_deg.is_finite() ||
+      !s.tilt_y_deg.is_finite() {
+      return Err(ValidationError(i, "non-finite surface tilt or decenter"))
     }
     match s.surface_type {
       Standard => ()
