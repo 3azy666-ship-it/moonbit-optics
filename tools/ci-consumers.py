@@ -173,38 +173,49 @@ def main() -> int:
         assert "Audit Certificate            : CERTIFIED" in uni_rpt.read_text(encoding="utf-8")
     ok("Unicode/CJK + spaces path and cross-CWD invocation succeed")
 
-    # 12. diff subcommand (exit 0 identical, exit 3 regressed, exit 2 invalid negative tolerance)
+    # 12. diff subcommand (exit 0 identical, exit 3 regressed incl. Strehl drop, exit 2 invalid tolerance)
     f_doub = str(ROOT / "examples" / "fraunhofer_doublet.zmx")
     f_aber = str(ROOT / "examples" / "aberrated_doublet.zmx")
     assert run_cli(["diff", f_doub, f_doub]).returncode == 0
     assert run_cli(["diff", f_doub, f_aber]).returncode == 3
+    # Explicit 3rd tolerance [max_strehl_drop]: generous EFL & RMS limits, tight Strehl limit -> exit 3
+    p_str = run_cli(["diff", f_doub, f_aber, "50.0", "10.0", "0.01"])
+    assert p_str.returncode == 3 and "Strehl" in p_str.stdout.decode("utf-8")
     assert run_cli(["diff", f_doub, f_doub, "-0.1", "0.005"]).returncode == 2
-    ok("diff returns exit 0 (pass), 3 (regression), and 2 (invalid tolerance)")
+    assert run_cli(["diff", f_doub, f_doub, "0.5", "0.005", "-0.01"]).returncode == 2
+    ok("diff returns exit 0 (pass), 3 (EFL/RMS/Strehl regression), and 2 (invalid tolerance)")
 
-    # 13. Export subcommands: layout, spot, report, rpt (stdout & --exclusive file)
+    # 13. Export subcommands: layout, spot, mtf-svg, aberration-svg, ray-fan-svg, report, rpt (stdout & --exclusive file)
     with tempfile.TemporaryDirectory(prefix="optics-exp-") as td:
         tdir = Path(td)
         f_rc = str(ROOT / "examples" / "ritchey_chretien.zmx")
         for sub, ext, prefix in [
             ("layout", "svg", "<svg "),
             ("spot", "svg", "<svg "),
+            ("mtf-svg", "svg", "<svg "),
+            ("aberration-svg", "svg", "<svg "),
+            ("ray-fan-svg", "svg", "<svg "),
             ("report", "html", "<!DOCTYPE html>"),
             ("rpt", "rpt", "========"),
         ]:
             p_stdout = run_cli([sub, f_rc])
-            assert p_stdout.returncode == 0 and p_stdout.stdout.decode("utf-8").startswith(prefix)
+            assert p_stdout.returncode == 0 and p_stdout.stdout.decode("utf-8").startswith(prefix), f"{sub} stdout failed"
             dest = tdir / f"out_{sub}.{ext}"
             p_file = run_cli([sub, "--exclusive", f_rc, str(dest)])
-            assert p_file.returncode == 0 and dest.read_text(encoding="utf-8").startswith(prefix)
+            assert p_file.returncode == 0 and dest.read_text(encoding="utf-8").startswith(prefix), f"{sub} file failed"
             # Exclusive second write refuses overwrite
             assert run_cli([sub, "--exclusive", f_rc, str(dest)]).returncode == 2
-    ok("layout / spot / report / rpt stream stdout and honor --exclusive file output")
+        assert "15-Term Noll Zernike Decomposition" in (tdir / "out_report.html").read_text(encoding="utf-8")
+        assert "Zernike Z11..Z15" in (tdir / "out_rpt.rpt").read_text(encoding="utf-8")
+    ok("layout / spot / mtf-svg / aberration-svg / ray-fan-svg / report / rpt stream stdout and honor --exclusive")
 
-    # 14. Optical physics subcommands: lsa, field-curves, encircled-energy, poly-mtf, gaussian, transmission, through-focus, tolerance, mc-tolerance, optimize
+    # 14. Optical physics subcommands: lsa, field-curves, ray-fan, encircled-energy, poly-mtf, gaussian, transmission, through-focus, tolerance, mc-tolerance (seeded), optimize (--asphere)
     f_cooke = str(ROOT / "examples" / "cooke_triplet.zmx")
     f_asph = str(ROOT / "examples" / "aspheric_singlet.zmx")
     assert run_cli(["lsa", f_doub]).returncode == 0
     assert run_cli(["field-curves", f_cooke]).returncode == 0
+    p_rf = run_cli(["ray-fan", f_cooke, "0"])
+    assert p_rf.returncode == 0 and len(json.loads(p_rf.stdout)["ray_fan"]["tangential"]) >= 11
     assert run_cli(["encircled-energy", f_asph, "0"]).returncode == 0
     assert run_cli(["encircled-energy", f_asph, "-1"]).returncode == 2
     p_pm = run_cli(["poly-mtf", f_cooke, "0"])
@@ -219,12 +230,15 @@ def main() -> int:
     assert run_cli(["through-focus", f_asph, "50", "0.04"]).returncode == 0
     assert run_cli(["through-focus", f_asph, "-50", "0.04"]).returncode == 2
     assert run_cli(["tolerance", f_doub, "--precision"]).returncode == 0
-    p_mc = run_cli(["mc-tolerance", f_doub, "--precision", "10"])
-    assert p_mc.returncode == 0 and json.loads(p_mc.stdout)["monte_carlo"]["trials"] == 10
+    p_mc = run_cli(["mc-tolerance", f_doub, "--precision", "10", "42", "0.05"])
+    j_mc = json.loads(p_mc.stdout)["monte_carlo"]
+    assert p_mc.returncode == 0 and j_mc["trials"] == 10 and int(j_mc["seed"]) == 42 and abs(j_mc["spec_limit_rms_mm"] - 0.05) < 1e-12
     assert run_cli(["mc-tolerance", f_doub, "2"]).returncode == 2
     p_opt = run_cli(["optimize", f_aber, "100.0"])
     assert p_opt.returncode == 0 and json.loads(p_opt.stdout)["result"]["improvement_factor"] > 5.0
-    ok("all 11 physics/design subcommands pass valid inputs and reject invalid numeric arguments")
+    p_opt_asph = run_cli(["optimize", "--asphere", f_asph])
+    assert p_opt_asph.returncode == 0 and json.loads(p_opt_asph.stdout)["ok"] is True
+    ok("all 12 physics/design subcommands (incl. ray-fan, seeded mc-tolerance, optimize --asphere) pass and reject invalid args")
 
     print(f"PASS All {checks} CLI consumer contract check groups passed!")
     return 0

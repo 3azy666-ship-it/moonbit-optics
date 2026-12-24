@@ -266,6 +266,35 @@ pub fn LensSystem::optimize_dls(
     Ok(_) => ()
     Err(e) => return Err(e)
   }
+  if cfg.max_iterations < 1 {
+    return Err(ValidationError(0, "optimization max_iterations must be >= 1"))
+  }
+  if !cfg.efl_weight.is_finite() ||
+    cfg.efl_weight < 0.0 ||
+    !cfg.axial_color_weight.is_finite() ||
+    cfg.axial_color_weight < 0.0 ||
+    !cfg.min_glass_thickness_mm.is_finite() ||
+    cfg.min_glass_thickness_mm < 0.0 ||
+    !cfg.min_air_thickness_mm.is_finite() ||
+    cfg.min_air_thickness_mm < 0.0 ||
+    !cfg.initial_damping.is_finite() ||
+    !cfg.convergence_tol.is_finite() ||
+    cfg.convergence_tol < 0.0 {
+    return Err(
+      ValidationError(
+        0, "optimization configuration contains non-finite or negative parameter",
+      ),
+    )
+  }
+  match cfg.target_efl_mm {
+    Some(te) =>
+      if !te.is_finite() {
+        return Err(
+          ValidationError(0, "optimization target_efl_mm must be finite"),
+        )
+      }
+    None => ()
+  }
   let n_vars = cfg.variables.length()
   if n_vars == 0 {
     return Err(

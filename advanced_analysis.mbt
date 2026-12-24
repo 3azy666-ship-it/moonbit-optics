@@ -158,12 +158,20 @@ pub fn LensSystem::compute_field_curves(
       0.0,
       check_aperture=false,
     )
-    match (r_c, r_tp, r_tm, r_sp) {
-      (Ok(rc), Ok(rtp), Ok(rtm), Ok(rsp)) =>
+    let r_sm = ctx.trace_ray_for_field(
+      probe_field,
+      0,
+      -eps_p,
+      0.0,
+      check_aperture=false,
+    )
+    match (r_c, r_tp, r_tm, r_sp, r_sm) {
+      (Ok(rc), Ok(rtp), Ok(rtm), Ok(rsp), Ok(rsm)) =>
         if rc.failed_surface == -1 &&
           rtp.failed_surface == -1 &&
           rtm.failed_surface == -1 &&
-          rsp.failed_surface == -1 {
+          rsp.failed_surface == -1 &&
+          rsm.failed_surface == -1 {
           // Tangential intersection of +eps and -eps rays in Y-Z plane:
           // y_p + dz_t * sy_p = y_m + dz_t * sy_m => dz_t = -(y_p - y_m) / (sy_p - sy_m)
           let syp = rtp.image_dir.y / rtp.image_dir.z
@@ -174,10 +182,15 @@ pub fn LensSystem::compute_field_curves(
           } else {
             0.0
           }
-          // Sagittal focus in X-Z plane (symmetric in X for Y-field):
-          // x_s + dz_s * sx_s = 0 => dz_s = -x_s / sx_s
-          let sxs = rsp.image_dir.x / rsp.image_dir.z
-          let dz_s = if sxs.abs() > 1.0e-14 { -rsp.image_x / sxs } else { 0.0 }
+          // Sagittal intersection of +eps and -eps rays in X-Z plane (exact for both symmetric and tilted/decentered optics):
+          let sxp = rsp.image_dir.x / rsp.image_dir.z
+          let sxm = rsm.image_dir.x / rsm.image_dir.z
+          let dsx = sxp - sxm
+          let dz_s = if dsx.abs() > 1.0e-14 {
+            -(rsp.image_x - rsm.image_x) / dsx
+          } else {
+            0.0
+          }
           let astig = (dz_t - dz_s).abs()
           if astig > max_astig {
             max_astig = astig

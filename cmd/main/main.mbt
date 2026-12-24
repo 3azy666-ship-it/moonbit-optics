@@ -1,5 +1,5 @@
 ///|
-/// Run all 6 classic optical benchmarks and emit audited engineering JSON summaries.
+/// Run all 7 classic optical benchmarks and emit audited engineering JSON summaries.
 fn main {
   for name in @optics.benchmark_names() {
     let sys = @optics.load_benchmark(name).unwrap()

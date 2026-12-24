@@ -14,17 +14,21 @@ Usage:
   node tools/optics.cjs analyze [--stdin] [--out <file> [--exclusive]] <lens.zmx | ->
   node tools/optics.cjs lsa [--stdin] [--out <file> [--exclusive]] <lens.zmx | ->
   node tools/optics.cjs field-curves [--stdin] [--out <file> [--exclusive]] <lens.zmx | ->
+  node tools/optics.cjs ray-fan [--stdin] [--out <file> [--exclusive]] <lens.zmx | -> [field_idx]
   node tools/optics.cjs encircled-energy [--stdin] [--out <file> [--exclusive]] <lens.zmx | -> [field_idx]
   node tools/optics.cjs poly-mtf [--stdin] [--out <file> [--exclusive]] <lens.zmx | -> [field_idx]
   node tools/optics.cjs gaussian [--stdin] [--out <file> [--exclusive]] <lens.zmx | -> <waist_mm> [waist_z_mm] [m2]
   node tools/optics.cjs transmission [--stdin] [--mgf2|--bbar] [--out <file> [--exclusive]] <lens.zmx | ->
   node tools/optics.cjs through-focus [--stdin] [--out <file> [--exclusive]] <lens.zmx | -> <freq_lpmm> <half_span_mm>
   node tools/optics.cjs tolerance [--stdin] [--precision] [--out <file> [--exclusive]] <lens.zmx | ->
-  node tools/optics.cjs mc-tolerance [--stdin] [--precision] [--out <file> [--exclusive]] <lens.zmx | -> [trials]
-  node tools/optics.cjs optimize [--stdin] [--out <file> [--exclusive]] <lens.zmx | -> [target_efl_mm]
-  node tools/optics.cjs diff [--out <file> [--exclusive]] <baseline.zmx> <candidate.zmx> [max_efl_drift_mm] [max_rms_increase_mm]
+  node tools/optics.cjs mc-tolerance [--stdin] [--precision] [--out <file> [--exclusive]] <lens.zmx | -> [trials] [seed] [spec_limit_rms_mm]
+  node tools/optics.cjs optimize [--stdin] [--asphere] [--out <file> [--exclusive]] <lens.zmx | -> [target_efl_mm]
+  node tools/optics.cjs diff [--out <file> [--exclusive]] <baseline.zmx> <candidate.zmx> [max_efl_drift_mm] [max_rms_increase_mm] [max_strehl_drop]
   node tools/optics.cjs layout [--stdin] [--exclusive] <lens.zmx | -> [output.svg]
   node tools/optics.cjs spot [--stdin] [--exclusive] <lens.zmx | -> [output.svg]
+  node tools/optics.cjs mtf-svg [--stdin] [--exclusive] <lens.zmx | -> [field_idx] [output.svg]
+  node tools/optics.cjs aberration-svg [--stdin] [--exclusive] <lens.zmx | -> [output.svg]
+  node tools/optics.cjs ray-fan-svg [--stdin] [--exclusive] <lens.zmx | -> [field_idx] [output.svg]
   node tools/optics.cjs report [--stdin] [--exclusive] <lens.zmx | -> [output.html]
   node tools/optics.cjs rpt [--stdin] [--exclusive] <lens.zmx | -> [output.rpt]
 
@@ -33,6 +37,7 @@ Options:
   --out <file>  Save output to <file> (for JSON commands, also writes stdout)
   --exclusive   Publish output file atomically via sibling temp + hard link; fail if target exists
   --precision   Use precision-grade tolerances for tolerance / mc-tolerance
+  --asphere     Include Conic and Even-Asphere (A4..A10) variables in optimize
   --mgf2        Use quarter-wave MgF2 AR coating for transmission
   --bbar        Use 3-layer Q-H-Q broadband AR coating (Abeles matrix) for transmission
 
@@ -205,6 +210,7 @@ function parseFlags(args) {
   let allowStdin = false;
   let exclusive = false;
   let precision = false;
+  let asphere = false;
   let mgf2 = false;
   let bbar = false;
   let outPath = null;
@@ -217,6 +223,8 @@ function parseFlags(args) {
       exclusive = true;
     } else if (tok === "--precision") {
       precision = true;
+    } else if (tok === "--asphere") {
+      asphere = true;
     } else if (tok === "--mgf2") {
       mgf2 = true;
     } else if (tok === "--bbar") {
@@ -234,7 +242,16 @@ function parseFlags(args) {
       positional.push(tok);
     }
   }
-  return { allowStdin, exclusive, precision, mgf2, bbar, outPath, positional };
+  return {
+    allowStdin,
+    exclusive,
+    precision,
+    asphere,
+    mgf2,
+    bbar,
+    outPath,
+    positional,
+  };
 }
 
 function emitJson(resStr, parsed, code, outPath, exclusive) {
@@ -242,6 +259,39 @@ function emitJson(resStr, parsed, code, outPath, exclusive) {
     writeFileOutput(outPath, resStr + "\n", exclusive);
   }
   writeStdoutAndExit(resStr + "\n", code);
+}
+
+function emitArtifact(res, expectedPrefix, dest, exclusive) {
+  if (!res.startsWith(expectedPrefix)) {
+    process.stderr.write(res + "\n");
+    process.exit(2);
+  }
+  if (dest) {
+    writeFileOutput(dest, res, exclusive);
+    process.exit(0);
+  } else {
+    writeStdoutAndExit(res, 0);
+  }
+}
+
+function parseFieldAndDest(positional, outPath) {
+  let fidx = 0;
+  let dest = outPath;
+  if (positional.length >= 2) {
+    if (/^-?\d+$/.test(positional[1])) {
+      fidx = Number(positional[1]);
+      if (!Number.isInteger(fidx) || fidx < 0) {
+        console.error("field_idx must be a non-negative integer");
+        process.exit(2);
+      }
+      if (!dest && positional.length >= 3) {
+        dest = positional[2];
+      }
+    } else if (!dest) {
+      dest = positional[1];
+    }
+  }
+  return { fidx, dest };
 }
 
 function main() {
@@ -255,8 +305,16 @@ function main() {
   }
 
   const cmd = rawArgv[0];
-  const { allowStdin, exclusive, precision, mgf2, bbar, outPath, positional } =
-    parseFlags(rawArgv.slice(1));
+  const {
+    allowStdin,
+    exclusive,
+    precision,
+    asphere,
+    mgf2,
+    bbar,
+    outPath,
+    positional,
+  } = parseFlags(rawArgv.slice(1));
 
   if (positional.length < 1) {
     console.error(`Missing .zmx path for command '${cmd}'. Use --help.`);
@@ -268,7 +326,7 @@ function main() {
   if (cmd === "diff") {
     if (positional.length < 2) {
       console.error(
-        "Usage: diff <baseline.zmx> <candidate.zmx> [max_efl_drift_mm] [max_rms_increase_mm]"
+        "Usage: diff <baseline.zmx> <candidate.zmx> [max_efl_drift_mm] [max_rms_increase_mm] [max_strehl_drop]"
       );
       process.exit(2);
     }
@@ -276,18 +334,27 @@ function main() {
     const candText = readInputText(positional[1], false);
     const maxEfl = positional.length >= 3 ? Number(positional[2]) : 0.5;
     const maxRms = positional.length >= 4 ? Number(positional[3]) : 0.005;
+    const maxStrehl = positional.length >= 5 ? Number(positional[4]) : 0.05;
     if (
       !Number.isFinite(maxEfl) ||
       !Number.isFinite(maxRms) ||
+      !Number.isFinite(maxStrehl) ||
       maxEfl < 0 ||
-      maxRms < 0
+      maxRms < 0 ||
+      maxStrehl < 0
     ) {
       console.error(
-        "max_efl_drift_mm and max_rms_increase_mm must be finite numbers >= 0"
+        "max_efl_drift_mm, max_rms_increase_mm, and max_strehl_drop must be finite numbers >= 0"
       );
       process.exit(2);
     }
-    const resStr = core.diff_zmx_json(baseText, candText, maxEfl, maxRms);
+    const resStr = core.diff_zmx_json(
+      baseText,
+      candText,
+      maxEfl,
+      maxRms,
+      maxStrehl
+    );
     const parsed = JSON.parse(resStr);
     const code = !parsed.ok ? 2 : parsed.diff.passed ? 0 : 3;
     emitJson(resStr, parsed, code, outPath, exclusive);
@@ -311,6 +378,15 @@ function main() {
     emitJson(resStr, parsed, parsed.ok ? 0 : 2, outPath, exclusive);
   } else if (cmd === "field-curves") {
     const resStr = core.field_curves_zmx_json(zmxText);
+    const parsed = JSON.parse(resStr);
+    emitJson(resStr, parsed, parsed.ok ? 0 : 2, outPath, exclusive);
+  } else if (cmd === "ray-fan") {
+    const fidx = positional.length >= 2 ? Number(positional[1]) : 0;
+    if (!Number.isInteger(fidx) || fidx < 0) {
+      console.error("field_idx must be a non-negative integer");
+      process.exit(2);
+    }
+    const resStr = core.ray_fan_zmx_json(zmxText, fidx);
     const parsed = JSON.parse(resStr);
     emitJson(resStr, parsed, parsed.ok ? 0 : 2, outPath, exclusive);
   } else if (cmd === "encircled-energy") {
@@ -387,11 +463,30 @@ function main() {
     emitJson(resStr, parsed, parsed.ok ? 0 : 2, outPath, exclusive);
   } else if (cmd === "mc-tolerance") {
     const trials = positional.length >= 2 ? Number(positional[1]) : 40;
+    const seed = positional.length >= 3 ? Number(positional[2]) : 20261130;
+    const specLimit = positional.length >= 4 ? Number(positional[3]) : 0.0;
     if (!Number.isInteger(trials) || trials < 5) {
       console.error("trials must be an integer >= 5");
       process.exit(2);
     }
-    const resStr = core.mc_tolerance_zmx_json(zmxText, precision, trials);
+    if (!Number.isInteger(seed) || seed < 0) {
+      console.error("seed must be a non-negative integer");
+      process.exit(2);
+    }
+    if (!Number.isFinite(specLimit) || specLimit < 0) {
+      console.error("spec_limit_rms_mm must be a finite number >= 0");
+      process.exit(2);
+    }
+    const resStr =
+      positional.length >= 3
+        ? core.mc_tolerance_seeded_zmx_json(
+            zmxText,
+            precision,
+            trials,
+            seed,
+            specLimit
+          )
+        : core.mc_tolerance_zmx_json(zmxText, precision, trials);
     const parsed = JSON.parse(resStr);
     emitJson(resStr, parsed, parsed.ok ? 0 : 2, outPath, exclusive);
   } else if (cmd === "optimize") {
@@ -400,48 +495,49 @@ function main() {
       console.error("target_efl_mm must be a finite number");
       process.exit(2);
     }
-    const resStr = core.optimize_zmx_json(zmxText, targetEfl);
+    const resStr = asphere
+      ? core.optimize_asphere_zmx_json(zmxText, targetEfl)
+      : core.optimize_zmx_json(zmxText, targetEfl);
     const parsed = JSON.parse(resStr);
     emitJson(resStr, parsed, parsed.ok ? 0 : 2, outPath, exclusive);
   } else if (cmd === "layout") {
-    const res = core.render_layout_svg_from_zmx(zmxText);
-    if (!res.startsWith("<svg")) {
-      process.stderr.write(res + "\n");
-      process.exit(2);
-    }
     const dest = outPath || (positional.length >= 2 ? positional[1] : null);
-    if (dest) {
-      writeFileOutput(dest, res, exclusive);
-      process.exit(0);
-    } else {
-      writeStdoutAndExit(res, 0);
-    }
+    emitArtifact(core.render_layout_svg_from_zmx(zmxText), "<svg", dest, exclusive);
   } else if (cmd === "spot") {
-    const res = core.render_spot_svg_from_zmx(zmxText);
-    if (!res.startsWith("<svg")) {
-      process.stderr.write(res + "\n");
-      process.exit(2);
-    }
     const dest = outPath || (positional.length >= 2 ? positional[1] : null);
-    if (dest) {
-      writeFileOutput(dest, res, exclusive);
-      process.exit(0);
-    } else {
-      writeStdoutAndExit(res, 0);
-    }
+    emitArtifact(core.render_spot_svg_from_zmx(zmxText), "<svg", dest, exclusive);
+  } else if (cmd === "mtf-svg") {
+    const { fidx, dest } = parseFieldAndDest(positional, outPath);
+    emitArtifact(
+      core.render_mtf_svg_from_zmx(zmxText, fidx),
+      "<svg",
+      dest,
+      exclusive
+    );
+  } else if (cmd === "aberration-svg") {
+    const dest = outPath || (positional.length >= 2 ? positional[1] : null);
+    emitArtifact(
+      core.render_aberration_svg_from_zmx(zmxText),
+      "<svg",
+      dest,
+      exclusive
+    );
+  } else if (cmd === "ray-fan-svg") {
+    const { fidx, dest } = parseFieldAndDest(positional, outPath);
+    emitArtifact(
+      core.render_ray_fan_svg_from_zmx(zmxText, fidx),
+      "<svg",
+      dest,
+      exclusive
+    );
   } else if (cmd === "report") {
-    const res = core.render_report_html_from_zmx(zmxText);
-    if (!res.startsWith("<!DOCTYPE html>")) {
-      process.stderr.write(res + "\n");
-      process.exit(2);
-    }
     const dest = outPath || (positional.length >= 2 ? positional[1] : null);
-    if (dest) {
-      writeFileOutput(dest, res, exclusive);
-      process.exit(0);
-    } else {
-      writeStdoutAndExit(res, 0);
-    }
+    emitArtifact(
+      core.render_report_html_from_zmx(zmxText),
+      "<!DOCTYPE html>",
+      dest,
+      exclusive
+    );
   } else if (cmd === "rpt") {
     const res = core.format_report_text_from_zmx(zmxText);
     if (res.startsWith('{"ok":false')) {

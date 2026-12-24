@@ -167,6 +167,100 @@ pub fn mc_tolerance_zmx_json(
 }
 
 ///|
+/// Run deterministic seeded Monte Carlo tolerance yield simulation with custom seed and optional RMS spec limit (`<= 0` uses default).
+#export_name("mc_tolerance_seeded_zmx_json")
+pub fn mc_tolerance_seeded_zmx_json(
+  zmx_text : String,
+  precision_grade : Bool,
+  trials : Int32,
+  seed : Int32,
+  spec_limit_rms_mm : Double,
+) -> String {
+  let spec = if precision_grade {
+    @optics.ToleranceSpec::precision()
+  } else {
+    @optics.ToleranceSpec::commercial()
+  }
+  let seed_u64 = seed.to_int64().reinterpret_as_uint64()
+  match @optics.LensSystem::from_zmx(strip_bom(zmx_text)) {
+    Err(e) => err_envelope(e)
+    Ok(sys) => {
+      let res = if spec_limit_rms_mm > 0.0 {
+        sys.run_monte_carlo_tolerance(
+          spec,
+          trials~,
+          seed=seed_u64,
+          spec_limit_rms_mm~,
+        )
+      } else {
+        sys.run_monte_carlo_tolerance(spec, trials~, seed=seed_u64)
+      }
+      match res {
+        Err(e) => err_envelope(e)
+        Ok(rep) => ok_envelope("monte_carlo", ToJson::to_json(rep))
+      }
+    }
+  }
+}
+
+///|
+/// Parse a `.zmx` file and optimize powered curvatures, back focus, and conic/even-asphere (`A4..A10`) terms via DLS.
+#export_name("optimize_asphere_zmx_json")
+pub fn optimize_asphere_zmx_json(
+  zmx_text : String,
+  target_efl_mm : Double,
+) -> String {
+  match @optics.LensSystem::from_zmx(strip_bom(zmx_text)) {
+    Err(e) => err_envelope(e)
+    Ok(sys) => {
+      let vars : Array[@optics.OptimizationVariable] = []
+      let last_opt = sys.surfaces.length() - 2
+      for i in 1..<=last_opt {
+        let s = sys.surfaces[i]
+        let is_asph = match s.surface_type {
+          @optics.EvenAsphere(_, _, _, _) => true
+          @optics.Standard => false
+        }
+        if is_asph {
+          vars.push(@optics.Conic(i))
+          vars.push(@optics.AsphereA4(i))
+          vars.push(@optics.AsphereA6(i))
+          vars.push(@optics.AsphereA8(i))
+          vars.push(@optics.AsphereA10(i))
+        } else if s.curvature.abs() > 1.0e-12 {
+          vars.push(@optics.Curvature(i))
+        }
+      }
+      if vars.is_empty() {
+        vars.push(@optics.Conic(1))
+        vars.push(@optics.AsphereA4(1))
+        vars.push(@optics.AsphereA6(1))
+        vars.push(@optics.AsphereA8(1))
+        vars.push(@optics.AsphereA10(1))
+      }
+      vars.push(@optics.Thickness(last_opt))
+      let cfg = if target_efl_mm > 0.0 {
+        @optics.OptimizationConfig::default(vars, target_efl_mm~)
+      } else {
+        @optics.OptimizationConfig::default(vars)
+      }
+      match sys.optimize_dls(cfg) {
+        Err(e) => err_envelope(e)
+        Ok(res) => {
+          let out : Json = {
+            "ok": ToJson::to_json(true),
+            "schema": ToJson::to_json("moonbit.optics.v1"),
+            "result": ToJson::to_json(res),
+            "optimized_zmx": ToJson::to_json(res.optimized_system.to_zmx()),
+          }
+          out.stringify()
+        }
+      }
+    }
+  }
+}
+
+///|
 /// Parse a `.zmx` file and optimize all powered interior curvatures + back-focus thickness via DLS.
 #export_name("optimize_zmx_json")
 pub fn optimize_zmx_json(zmx_text : String, target_efl_mm : Double) -> String {
@@ -203,13 +297,15 @@ pub fn optimize_zmx_json(zmx_text : String, target_efl_mm : Double) -> String {
 }
 
 ///|
-/// Compare two `.zmx` designs (baseline vs candidate) for CI regression gating.
+/// Compare two `.zmx` designs (baseline vs candidate) for CI regression gating
+/// over EFL drift, RMS spot increase, and Strehl drop tolerances.
 #export_name("diff_zmx_json")
 pub fn diff_zmx_json(
   baseline_zmx : String,
   candidate_zmx : String,
   max_efl_drift_mm : Double,
   max_rms_increase_mm : Double,
+  max_strehl_drop : Double,
 ) -> String {
   match
     (
@@ -226,9 +322,69 @@ pub fn diff_zmx_json(
             c_snap,
             max_efl_drift_mm~,
             max_rms_increase_mm~,
+            max_strehl_drop~,
           )
           ok_envelope("diff", ToJson::to_json(diff))
         }
+      }
+  }
+}
+
+///|
+/// Compute Tangential/Sagittal transverse ray aberration fan for `field_idx` from `.zmx`.
+#export_name("ray_fan_zmx_json")
+pub fn ray_fan_zmx_json(zmx_text : String, field_idx : Int32) -> String {
+  match @optics.LensSystem::from_zmx(strip_bom(zmx_text)) {
+    Err(e) => err_envelope(e)
+    Ok(sys) =>
+      match sys.compute_ray_fan(field_idx) {
+        Err(e) => err_envelope(e)
+        Ok(rep) => ok_envelope("ray_fan", ToJson::to_json(rep))
+      }
+  }
+}
+
+///|
+/// Render a 2D FFT Diffraction MTF curve SVG for `field_idx` from `.zmx` text.
+#export_name("render_mtf_svg_from_zmx")
+pub fn render_mtf_svg_from_zmx(zmx_text : String, field_idx : Int32) -> String {
+  match @optics.LensSystem::from_zmx(strip_bom(zmx_text)) {
+    Err(e) => err_envelope(e)
+    Ok(sys) =>
+      match sys.compute_mtf(field_idx) {
+        Err(e) => err_envelope(e)
+        Ok(mtf) => @optics.render_mtf_svg(sys, mtf)
+      }
+  }
+}
+
+///|
+/// Render a dual-panel LSA + Astigmatic Field Curvature / Distortion SVG from `.zmx` text.
+#export_name("render_aberration_svg_from_zmx")
+pub fn render_aberration_svg_from_zmx(zmx_text : String) -> String {
+  match @optics.LensSystem::from_zmx(strip_bom(zmx_text)) {
+    Err(e) => err_envelope(e)
+    Ok(sys) =>
+      match (sys.compute_lsa(), sys.compute_field_curves()) {
+        (Err(e), _) | (_, Err(e)) => err_envelope(e)
+        (Ok(lsa), Ok(fc)) => @optics.render_aberration_curves_svg(sys, lsa, fc)
+      }
+  }
+}
+
+///|
+/// Render a Tangential/Sagittal Transverse Ray Fan SVG for `field_idx` from `.zmx` text.
+#export_name("render_ray_fan_svg_from_zmx")
+pub fn render_ray_fan_svg_from_zmx(
+  zmx_text : String,
+  field_idx : Int32,
+) -> String {
+  match @optics.LensSystem::from_zmx(strip_bom(zmx_text)) {
+    Err(e) => err_envelope(e)
+    Ok(sys) =>
+      match sys.compute_ray_fan(field_idx) {
+        Err(e) => err_envelope(e)
+        Ok(fan) => @optics.render_ray_fan_svg(sys, fan)
       }
   }
 }

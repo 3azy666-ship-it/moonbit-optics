@@ -1,5 +1,5 @@
 ///|
-/// Emit comprehensive deterministic numerical audit JSON across all 6 benchmarks
+/// Emit comprehensive deterministic numerical audit JSON across all 7 benchmarks
 /// for cross-backend (JS / Wasm-GC / Native) parity and independent Python+NumPy oracle validation.
 fn main {
   let names : Array[String] = match @env.get_env_var("OPTICS_BENCHMARK") {

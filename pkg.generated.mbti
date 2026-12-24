@@ -21,6 +21,8 @@ pub fn compare_snapshots(SystemSnapshot, SystemSnapshot, max_efl_drift_mm? : Dou
 
 pub fn compute_ray_opd_waves(RayTraceResult, RayTraceResult, Double, Double, Double) -> Double
 
+pub fn decode_zmx_bytes(Bytes) -> Result[String, OpticsError]
+
 pub fn diffraction_limited_mtf(Double) -> Double
 
 pub fn dispersion_dn_dlambda(GlassModel, Double) -> Result[Double, OpticsError]
@@ -247,6 +249,7 @@ pub fn LensSystem::compute_through_focus_mtf(Self, Int32, Double, Double, steps?
 pub fn LensSystem::compute_wavefront(Self, Int32, wavelength_um? : Double, grid_size? : Int32) -> Result[WavefrontReport, OpticsError]
 pub fn LensSystem::format_report_text(Self, spot_rings? : Int32, mtf_fft_size? : Int32) -> Result[String, OpticsError]
 pub fn LensSystem::from_zmx(String) -> Result[Self, OpticsError]
+pub fn LensSystem::from_zmx_bytes(Bytes) -> Result[Self, OpticsError]
 pub fn LensSystem::is_infinite_conjugate(Self) -> Bool
 pub fn LensSystem::optimize_dls(Self, OptimizationConfig) -> Result[OptimizationResult, OpticsError]
 pub fn LensSystem::paraxial_analysis(Self, wavelength_um? : Double) -> Result[ParaxialSummary, OpticsError]

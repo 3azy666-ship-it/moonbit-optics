@@ -25,6 +25,38 @@ pub fn ToleranceSpec::precision() -> ToleranceSpec {
 }
 
 ///|
+fn validate_tolerance_spec(spec : ToleranceSpec) -> Result[Unit, OpticsError] {
+  if !spec.radius_pct.is_finite() ||
+    spec.radius_pct < 0.0 ||
+    spec.radius_pct >= 50.0 {
+    return Err(
+      ValidationError(0, "tolerance radius_pct must be finite in [0, 50)"),
+    )
+  }
+  if !spec.thickness_mm.is_finite() || spec.thickness_mm < 0.0 {
+    return Err(
+      ValidationError(0, "tolerance thickness_mm must be non-negative finite"),
+    )
+  }
+  if !spec.index_delta.is_finite() || spec.index_delta < 0.0 {
+    return Err(
+      ValidationError(0, "tolerance index_delta must be non-negative finite"),
+    )
+  }
+  if !spec.decenter_mm.is_finite() || spec.decenter_mm < 0.0 {
+    return Err(
+      ValidationError(0, "tolerance decenter_mm must be non-negative finite"),
+    )
+  }
+  if !spec.tilt_deg.is_finite() || spec.tilt_deg < 0.0 {
+    return Err(
+      ValidationError(0, "tolerance tilt_deg must be non-negative finite"),
+    )
+  }
+  Ok(())
+}
+
+///|
 fn eval_tolerance_metric(
   sys : LensSystem,
   use_bf_comp : Bool,
@@ -36,6 +68,16 @@ fn eval_tolerance_metric(
   let spot = match sys.compute_spot_diagram(rings=3) {
     Ok(s) => s
     Err(e) => return Err(e)
+  }
+  for f in spot.fields {
+    if f.points.is_empty() {
+      return Err(
+        RayTraceFailure(
+          0,
+          "all rays vignetted/failed on field " + f.field_idx.to_string(),
+        ),
+      )
+    }
   }
   let rms = if use_bf_comp {
     spot.best_focus_rms_mm
@@ -60,20 +102,51 @@ fn with_surface_replaced(
 fn perturb_glass_index(
   glass : GlassModel,
   delta_n : Double,
+  primary_wavelength_um : Double,
 ) -> Result[GlassModel, OpticsError] {
   match glass {
     Air | Mirror => Ok(glass)
-    _ => {
-      let nd = match refractive_index(glass, lambda_d_um) {
-        Ok(v) => v
-        Err(e) => return Err(e)
+    ModelGlass(name, nd, vd) => {
+      let n_new = nd + delta_n
+      if n_new <= 1.0 {
+        Err(NumericalError("tolerance", "perturbed index <= 1.0"))
+      } else {
+        Ok(ModelGlass(name, n_new, vd))
       }
-      let vd = match abbe_number_vd(glass) {
-        Ok(v) => v
-        Err(e) => return Err(e)
-      }
-      Ok(ModelGlass(glass_label(glass), nd + delta_n, vd))
     }
+    _ =>
+      // Use exact visible F/d/C Cauchy preservation when in visible band, and fall back to
+      // primary-wavelength constant-offset index perturbation for UV/IR materials (e.g. Ge/Si/CaF2).
+      if primary_wavelength_um >= 0.38 && primary_wavelength_um <= 0.78 {
+        match (refractive_index(glass, lambda_d_um), abbe_number_vd(glass)) {
+          (Ok(nd), Ok(vd)) =>
+            if nd + delta_n > 1.0 {
+              Ok(ModelGlass(glass_label(glass), nd + delta_n, vd))
+            } else {
+              Err(NumericalError("tolerance", "perturbed index <= 1.0"))
+            }
+          _ =>
+            match refractive_index(glass, primary_wavelength_um) {
+              Ok(np) =>
+                if np + delta_n > 1.0 {
+                  Ok(ModelGlass(glass_label(glass), np + delta_n, 0.0))
+                } else {
+                  Err(NumericalError("tolerance", "perturbed index <= 1.0"))
+                }
+              Err(e) => Err(e)
+            }
+        }
+      } else {
+        match refractive_index(glass, primary_wavelength_um) {
+          Ok(np) =>
+            if np + delta_n > 1.0 {
+              Ok(ModelGlass(glass_label(glass), np + delta_n, 0.0))
+            } else {
+              Err(NumericalError("tolerance", "perturbed index <= 1.0"))
+            }
+          Err(e) => Err(e)
+        }
+      }
   }
 }
 
@@ -84,6 +157,11 @@ pub fn LensSystem::run_tolerance_analysis(
   self : LensSystem,
   spec : ToleranceSpec,
 ) -> Result[ToleranceReport, OpticsError] {
+  match validate_tolerance_spec(spec) {
+    Ok(_) => ()
+    Err(e) => return Err(e)
+  }
+  let lam_p = self.primary_wavelength_um()
   let (nom_rms, nom_efl) = match
     eval_tolerance_metric(self, spec.use_back_focus_compensator) {
     Ok(v) => v
@@ -205,8 +283,8 @@ pub fn LensSystem::run_tolerance_analysis(
     if spec.index_delta > 0.0 && is_refractive_glass {
       match
         (
-          perturb_glass_index(s.glass, spec.index_delta),
-          perturb_glass_index(s.glass, -spec.index_delta),
+          perturb_glass_index(s.glass, spec.index_delta, lam_p),
+          perturb_glass_index(s.glass, -spec.index_delta, lam_p),
         ) {
         (Ok(gp), Ok(gm)) => {
           let sys_p = with_surface_replaced(self, i, { ..s, glass: gp, })
@@ -423,6 +501,20 @@ pub fn LensSystem::run_monte_carlo_tolerance(
   seed~ : UInt64 = 20261130UL,
   spec_limit_rms_mm? : Double,
 ) -> Result[MonteCarloToleranceReport, OpticsError] {
+  match validate_tolerance_spec(spec) {
+    Ok(_) => ()
+    Err(e) => return Err(e)
+  }
+  match spec_limit_rms_mm {
+    Some(v) =>
+      if !v.is_finite() || v <= 0.0 {
+        return Err(
+          ValidationError(0, "spec_limit_rms_mm must be positive finite"),
+        )
+      }
+    None => ()
+  }
+  let lam_p = self.primary_wavelength_um()
   let n_trials = if trials < 5 { 5 } else { trials }
   let (nom_rms, _) = match
     eval_tolerance_metric(self, spec.use_back_focus_compensator) {
@@ -460,7 +552,7 @@ pub fn LensSystem::run_monte_carlo_tolerance(
       }
       if spec.index_delta > 0.0 && is_glass {
         let dn = spec.index_delta * rng.next_tol_factor()
-        match perturb_glass_index(s.glass, dn) {
+        match perturb_glass_index(s.glass, dn, lam_p) {
           Ok(g2) => s = { ..s, glass: g2, }
           Err(_) => ()
         }

@@ -626,6 +626,37 @@ def main() -> int:
         assert abeles_err < 1e-12, f"Abeles 2x2 BBAR oracle mismatch: mbt={mbt_bbar_t} py={t_bbar_py}"
         print(f"[PASS] Python+NumPy Abeles 2x2 Multilayer BBAR Oracle: T={t_bbar_py:.6f}, abs err = {abeles_err:.3e}")
 
+        # Independent Python+NumPy 2D FFT PSF/MTF oracle on diffraction-limited Ritchey-Chretien telescope
+        rc_snap = json.loads(
+            subprocess.run(
+                [node, cli, "analyze", str(ROOT / "examples" / "ritchey_chretien.zmx")],
+                capture_output=True,
+                text=True,
+            ).stdout
+        )["snapshot"]
+        n_fft = rc_snap["mtf_on_axis"]["fft_size"]
+        pupil_rad = n_fft * 0.25
+        half_n = n_fft * 0.5
+        ys = (np.arange(n_fft) + 0.5 - half_n) / pupil_rad
+        xs = (np.arange(n_fft) + 0.5 - half_n) / pupil_rad
+        XX, YY = np.meshgrid(xs, ys)
+        P_pupil = ((XX * XX + YY * YY) <= 1.0).astype(complex)
+        psf_py = np.abs(np.fft.fft2(P_pupil)) ** 2
+        otf_py = np.fft.ifft2(psf_py)
+        otf_py /= abs(otf_py[0, 0])
+        cutoff_rc = rc_snap["mtf_on_axis"]["cutoff_freq_lpmm"]
+        max_mtf_err = 0.0
+        for k, pt in enumerate(rc_snap["mtf_on_axis"]["curve"]):
+            mtf_t_py = min(1.0, float(abs(otf_py[k, 0])))
+            mtf_s_py = min(1.0, float(abs(otf_py[0, k])))
+            max_mtf_err = max(
+                max_mtf_err,
+                abs(pt["mtf_tangential"] - mtf_t_py),
+                abs(pt["mtf_sagittal"] - mtf_s_py),
+            )
+        assert max_mtf_err < 1e-4, f"2D FFT MTF oracle mismatch on ritchey_chretien: {max_mtf_err}"
+        print(f"[PASS] Python+NumPy 2D FFT Diffraction MTF Oracle (N={n_fft}, cutoff={cutoff_rc:.1f} lp/mm): max abs err = {max_mtf_err:.3e}")
+
         # Verbatim OSI Apache-2.0 LICENSE integrity check
         lic_sha = hashlib.sha256((ROOT / "LICENSE").read_bytes()).hexdigest()
         assert lic_sha == "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30", f"LICENSE sha256 mismatch: {lic_sha}"

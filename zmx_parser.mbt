@@ -326,6 +326,34 @@ fn MutableSurface::freeze_scaled(
 }
 
 ///|
+/// Parse a 6-digit MIL-G-174 optical glass code (e.g. `517642` -> `nd = 1.517`, `Vd = 64.2`).
+fn zmx_try_parse_mil_glass_code(tok : String) -> (Double, Double)? {
+  let chars : Array[Char] = []
+  for c in tok {
+    if c < '0' || c > '9' {
+      return None
+    }
+    chars.push(c)
+  }
+  if chars.length() != 6 {
+    return None
+  }
+  let n_int = (chars[0].to_int() - 48) * 100 +
+    (chars[1].to_int() - 48) * 10 +
+    (chars[2].to_int() - 48)
+  let v_int = (chars[3].to_int() - 48) * 100 +
+    (chars[4].to_int() - 48) * 10 +
+    (chars[5].to_int() - 48)
+  let nd = 1.0 + n_int.to_double() / 1000.0
+  let vd = v_int.to_double() / 10.0
+  if nd > 1.0 && vd >= 0.0 {
+    Some((nd, vd))
+  } else {
+    None
+  }
+}
+
+///|
 fn parse_zmx_inner(text : String) -> LensSystem raise ZmxParseFault {
   let clean_text = zmx_strip_bom(text)
   let lines = zmx_split_lines(clean_text)
@@ -849,10 +877,18 @@ fn parse_zmx_inner(text : String) -> LensSystem raise ZmxParseFault {
                         if nd > 1.0 && vd >= 0.0 {
                           s.glass = ModelGlass(unquoted_g, nd, vd)
                         } else {
-                          s.glass = Catalog(unquoted_g)
+                          match zmx_try_parse_mil_glass_code(unquoted_g) {
+                            Some((m_nd, m_vd)) =>
+                              s.glass = ModelGlass(unquoted_g, m_nd, m_vd)
+                            None => s.glass = Catalog(unquoted_g)
+                          }
                         }
                       } else {
-                        s.glass = Catalog(unquoted_g)
+                        match zmx_try_parse_mil_glass_code(unquoted_g) {
+                          Some((m_nd, m_vd)) =>
+                            s.glass = ModelGlass(unquoted_g, m_nd, m_vd)
+                          None => s.glass = Catalog(unquoted_g)
+                        }
                       }
                   }
                 }
@@ -1424,6 +1460,149 @@ fn parse_zmx_inner(text : String) -> LensSystem raise ZmxParseFault {
     primary_wavelength_idx: primary_idx,
     fields,
     surfaces,
+  }
+}
+
+///|
+/// Strictly decode raw Zemax `.zmx` bytes supporting UTF-8 (with optional UTF-8 BOM)
+/// as well as native OpticStudio UTF-16 LE (`FF FE`) and UTF-16 BE (`FE FF`) with BOM.
+/// Rejects empty payloads, truncated/invalid UTF-8 or UTF-16 sequences, unpaired surrogates, and NUL bytes.
+pub fn decode_zmx_bytes(raw : Bytes) -> Result[String, OpticsError] {
+  let len = raw.length()
+  if len == 0 {
+    return Err(ParseError(0, "ENCODING", "empty .zmx byte payload"))
+  }
+  // UTF-16 LE BOM (FF FE) or UTF-16 BE BOM (FE FF)
+  if len >= 2 &&
+    (
+      (raw[0] == b'\xFF' && raw[1] == b'\xFE') ||
+      (raw[0] == b'\xFE' && raw[1] == b'\xFF')
+    ) {
+    let is_le = raw[0] == b'\xFF'
+    if len % 2 != 0 {
+      return Err(
+        ParseError(0, "ENCODING", "invalid odd byte length for UTF-16 .zmx"),
+      )
+    }
+    let sb = StringBuilder()
+    let mut i = 2
+    while i < len {
+      let b0 = raw[i].to_int()
+      let b1 = raw[i + 1].to_int()
+      let cu = if is_le { b0 | (b1 << 8) } else { (b0 << 8) | b1 }
+      i += 2
+      if cu == 0 {
+        return Err(
+          ParseError(0, "ENCODING", "unexpected NUL code unit in UTF-16 .zmx"),
+        )
+      }
+      if cu >= 0xD800 && cu <= 0xDBFF {
+        if i + 1 >= len {
+          return Err(
+            ParseError(0, "ENCODING", "truncated UTF-16 high surrogate"),
+          )
+        }
+        let lb0 = raw[i].to_int()
+        let lb1 = raw[i + 1].to_int()
+        let lo = if is_le { lb0 | (lb1 << 8) } else { (lb0 << 8) | lb1 }
+        i += 2
+        if lo < 0xDC00 || lo > 0xDFFF {
+          return Err(ParseError(0, "ENCODING", "invalid UTF-16 low surrogate"))
+        }
+        let cp = 0x10000 + ((cu - 0xD800) << 10) + (lo - 0xDC00)
+        sb.write_char(Int32::unsafe_to_char(cp))
+      } else if cu >= 0xDC00 && cu <= 0xDFFF {
+        return Err(ParseError(0, "ENCODING", "unpaired UTF-16 low surrogate"))
+      } else {
+        sb.write_char(Int32::unsafe_to_char(cu))
+      }
+    }
+    return Ok(sb.to_string())
+  }
+  // Strict UTF-8 (with optional UTF-8 BOM EF BB BF)
+  let mut i = if len >= 3 &&
+    raw[0] == b'\xEF' &&
+    raw[1] == b'\xBB' &&
+    raw[2] == b'\xBF' {
+    3
+  } else {
+    0
+  }
+  let sb = StringBuilder()
+  while i < len {
+    let b0 = raw[i].to_int()
+    if b0 == 0 {
+      return Err(ParseError(0, "ENCODING", "unexpected NUL byte in UTF-8 .zmx"))
+    } else if b0 < 0x80 {
+      sb.write_char(Int32::unsafe_to_char(b0))
+      i += 1
+    } else if b0 >= 0xC2 && b0 <= 0xDF {
+      if i + 1 >= len {
+        return Err(ParseError(0, "ENCODING", "truncated 2-byte UTF-8 sequence"))
+      }
+      let b1 = raw[i + 1].to_int()
+      if (b1 & 0xC0) != 0x80 {
+        return Err(ParseError(0, "ENCODING", "invalid UTF-8 continuation byte"))
+      }
+      let cp = ((b0 & 0x1F) << 6) | (b1 & 0x3F)
+      sb.write_char(Int32::unsafe_to_char(cp))
+      i += 2
+    } else if b0 >= 0xE0 && b0 <= 0xEF {
+      if i + 2 >= len {
+        return Err(ParseError(0, "ENCODING", "truncated 3-byte UTF-8 sequence"))
+      }
+      let b1 = raw[i + 1].to_int()
+      let b2 = raw[i + 2].to_int()
+      if (b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 {
+        return Err(ParseError(0, "ENCODING", "invalid UTF-8 continuation byte"))
+      }
+      if (b0 == 0xE0 && b1 < 0xA0) || (b0 == 0xED && b1 >= 0xA0) {
+        return Err(
+          ParseError(
+            0, "ENCODING", "overlong or surrogate 3-byte UTF-8 sequence",
+          ),
+        )
+      }
+      let cp = ((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F)
+      sb.write_char(Int32::unsafe_to_char(cp))
+      i += 3
+    } else if b0 >= 0xF0 && b0 <= 0xF4 {
+      if i + 3 >= len {
+        return Err(ParseError(0, "ENCODING", "truncated 4-byte UTF-8 sequence"))
+      }
+      let b1 = raw[i + 1].to_int()
+      let b2 = raw[i + 2].to_int()
+      let b3 = raw[i + 3].to_int()
+      if (b1 & 0xC0) != 0x80 || (b2 & 0xC0) != 0x80 || (b3 & 0xC0) != 0x80 {
+        return Err(ParseError(0, "ENCODING", "invalid UTF-8 continuation byte"))
+      }
+      if (b0 == 0xF0 && b1 < 0x90) || (b0 == 0xF4 && b1 > 0x8F) {
+        return Err(ParseError(0, "ENCODING", "out-of-range 4-byte UTF-8"))
+      }
+      let cp = ((b0 & 0x07) << 18) |
+        ((b1 & 0x3F) << 12) |
+        ((b2 & 0x3F) << 6) |
+        (b3 & 0x3F)
+      sb.write_char(Int32::unsafe_to_char(cp))
+      i += 4
+    } else {
+      return Err(
+        ParseError(0, "ENCODING", "invalid UTF-8 lead byte 0x" + b0.to_string()),
+      )
+    }
+  }
+  Ok(sb.to_string())
+}
+
+///|
+/// Parse raw Zemax `.zmx` bytes (UTF-8, UTF-8 BOM, or OpticStudio UTF-16 LE/BE with BOM)
+/// directly into a validated canonical-millimeter `LensSystem`.
+pub fn LensSystem::from_zmx_bytes(
+  raw : Bytes,
+) -> Result[LensSystem, OpticsError] {
+  match decode_zmx_bytes(raw) {
+    Err(e) => Err(e)
+    Ok(text) => LensSystem::from_zmx(text)
   }
 }
 

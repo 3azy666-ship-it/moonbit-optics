@@ -77,10 +77,16 @@ fn main {
     .run_tolerance_analysis(@optics.ToleranceSpec::precision())
     .unwrap()
 
-  // 5. Offline SVG layout/spot/ray-fan, HTML dashboard, and plain-text .rpt exporters
+  // 5. Offline SVG (layout/spot/MTF/aberration/ray-fan), HTML dashboard, and plain-text .rpt exporters
   let rc = @optics.load_benchmark("ritchey_chretien").unwrap()
   let rc_snap = rc.analyze(spot_rings=3, mtf_fft_size=32).unwrap()
+  let rc_lsa = rc.compute_lsa().unwrap()
+  let rc_fc = rc.compute_field_curves().unwrap()
+  let rc_fan = rc.compute_ray_fan(0).unwrap()
   let svg = @optics.render_layout_svg(rc)
+  let mtf_svg = @optics.render_mtf_svg(rc, rc_snap.mtf_on_axis)
+  let aber_svg = @optics.render_aberration_curves_svg(rc, rc_lsa, rc_fc)
+  let fan_svg = @optics.render_ray_fan_svg(rc, rc_fan)
   let html = @optics.render_report_html(rc).unwrap()
   let rpt = @optics.format_prescription_report_text(rc, rc_snap)
 
@@ -95,7 +101,12 @@ fn main {
     tol.as_built_rss_rms_mm >= tol.nominal_mean_rms_mm &&
     rc_snap.audit.certified &&
     svg.has_prefix("<svg ") &&
+    mtf_svg.has_prefix("<svg ") &&
+    aber_svg.has_prefix("<svg ") &&
+    fan_svg.has_prefix("<svg ") &&
     html.has_prefix("<!DOCTYPE html>") &&
+    html.contains("15-Term Noll Zernike Decomposition") &&
+    rpt.contains("Zernike Z11..Z15") &&
     rpt.contains("Audit Certificate            : CERTIFIED")
 
   let payload : Json = {

@@ -1093,3 +1093,255 @@ test "polychromatic MTF degrades relative to monochromatic MTF when axial color 
   assert_true(poly.mtf_at_30_lpmm_t < mono.mtf_at_30_lpmm_t)
   assert_true(poly.mtf_at_30_lpmm_t >= 0.0 && poly.mtf_at_30_lpmm_t <= 1.0)
 }
+
+///|
+test "pure MoonBit from_zmx_bytes decodes UTF-8, UTF-8 BOM, UTF-16 LE BOM, and UTF-16 BE BOM identically and rejects malformed bytes" {
+  let zmx = @optics.benchmark_zmx("fraunhofer_doublet").unwrap()
+  let ref_efl = @optics.LensSystem::from_zmx(zmx)
+    .unwrap()
+    .paraxial_analysis()
+    .unwrap().efl
+
+  // Build UTF-8, UTF-8 BOM, UTF-16 LE BOM, and UTF-16 BE BOM byte buffers in pure MoonBit
+  let utf8_arr : Array[Byte] = []
+  let utf8_bom_arr : Array[Byte] = [b'\xEF', b'\xBB', b'\xBF']
+  let utf16_le_arr : Array[Byte] = [b'\xFF', b'\xFE']
+  let utf16_be_arr : Array[Byte] = [b'\xFE', b'\xFF']
+  for c in zmx {
+    let cp = c.to_int()
+    let b = cp.to_byte()
+    utf8_arr.push(b)
+    utf8_bom_arr.push(b)
+    utf16_le_arr.push(b)
+    utf16_le_arr.push(b'\x00')
+    utf16_be_arr.push(b'\x00')
+    utf16_be_arr.push(b)
+  }
+  for
+    raw in [
+      Bytes::from_array(utf8_arr),
+      Bytes::from_array(utf8_bom_arr),
+      Bytes::from_array(utf16_le_arr),
+      Bytes::from_array(utf16_be_arr),
+    ] {
+    let sys = @optics.LensSystem::from_zmx_bytes(raw).unwrap()
+    let p = sys.paraxial_analysis().unwrap()
+    bd_assert_near(p.efl, ref_efl, 1.0e-12)
+  }
+
+  // Strictly reject empty bytes, invalid UTF-8, odd UTF-16LE, NUL in UTF-16LE, and unpaired surrogate
+  assert_true(
+    bd_is_err(@optics.LensSystem::from_zmx_bytes(Bytes::from_array([]))),
+  )
+  assert_true(
+    bd_is_err(
+      @optics.LensSystem::from_zmx_bytes(
+        Bytes::from_array([b'\x80', b'\x81', b'\xFE']),
+      ),
+    ),
+  )
+  assert_true(
+    bd_is_err(
+      @optics.LensSystem::from_zmx_bytes(
+        Bytes::from_array([b'\xFF', b'\xFE', b'\x41']),
+      ),
+    ),
+  )
+  assert_true(
+    bd_is_err(
+      @optics.LensSystem::from_zmx_bytes(
+        Bytes::from_array([b'\xFF', b'\xFE', b'\x00', b'\x00']),
+      ),
+    ),
+  )
+  assert_true(
+    bd_is_err(
+      @optics.LensSystem::from_zmx_bytes(
+        Bytes::from_array([b'\xFF', b'\xFE', b'\x00', b'\xDC']),
+      ),
+    ),
+  )
+}
+
+///|
+test "6-digit MIL-G-174 glass codes (517642, 620364) parse cleanly into exact nd and Vd" {
+  let mil_zmx =
+    #|MODE SEQ
+    #|NAME MIL-Code Achromatic Doublet
+    #|ENPD 16.0
+    #|WAVM 1 0.4861327 1.0
+    #|WAVM 2 0.5875618 2.0
+    #|WAVM 3 0.6562725 1.0
+    #|PWAV 2
+    #|SURF 0
+    #|  DISZ INFINITY
+    #|SURF 1
+    #|  STOP
+    #|  RADI 61.5
+    #|  DISZ 4.5
+    #|  GLAS 517642
+    #|  DIAM 10.0
+    #|SURF 2
+    #|  RADI -44.5
+    #|  DISZ 2.5
+    #|  GLAS 620364
+    #|  DIAM 10.0
+    #|SURF 3
+    #|  RADI -130.0
+    #|  DISZ 98.0
+    #|  DIAM 10.0
+    #|SURF 4
+    #|  DISZ 0.0
+    #|  DIAM 6.0
+  let sys = @optics.LensSystem::from_zmx(mil_zmx)
+    .unwrap()
+    .solve_paraxial_focus()
+    .unwrap()
+  match sys.surfaces[1].glass {
+    @optics.ModelGlass(_, nd, vd) => {
+      bd_assert_near(nd, 1.517, 1.0e-12)
+      bd_assert_near(vd, 64.2, 1.0e-12)
+    }
+    _ => fail("expected ModelGlass for MIL code 517642")
+  }
+  match sys.surfaces[2].glass {
+    @optics.ModelGlass(_, nd, vd) => {
+      bd_assert_near(nd, 1.620, 1.0e-12)
+      bd_assert_near(vd, 36.4, 1.0e-12)
+    }
+    _ => fail("expected ModelGlass for MIL code 620364")
+  }
+  assert_true(sys.audit_system().unwrap().certified)
+}
+
+///|
+test "IR Germanium tolerance analysis and Monte Carlo yield properly include refractive index sensitivities" {
+  let lwir_ge =
+    #|MODE SEQ
+    #|NAME LWIR Germanium Tolerance Test
+    #|UNIT MM
+    #|ENPD 20.0
+    #|WAVM 1 8.0 1.0
+    #|WAVM 2 10.0 2.0
+    #|WAVM 3 12.0 1.0
+    #|PWAV 2
+    #|FTYP 0
+    #|XFLN 0.0 0.0
+    #|YFLN 0.0 4.0
+    #|SURF 0
+    #|  DISZ INFINITY
+    #|SURF 1
+    #|  STOP
+    #|  RADI 100.0
+    #|  DISZ 5.0
+    #|  GLAS GERMANIUM
+    #|  DIAM 14.0
+    #|SURF 2
+    #|  RADI 300.0
+    #|  DISZ 48.0
+    #|  DIAM 14.0
+    #|SURF 3
+    #|  DISZ 0.0
+    #|  DIAM 8.0
+  let ge = @optics.LensSystem::from_zmx(lwir_ge)
+    .unwrap()
+    .solve_paraxial_focus()
+    .unwrap()
+  let tol = ge
+    .run_tolerance_analysis(@optics.ToleranceSpec::precision())
+    .unwrap()
+  let mut has_index_entry = false
+  for s in tol.sensitivities {
+    if s.parameter == "index_delta" {
+      has_index_entry = true
+    }
+  }
+  assert_true(has_index_entry)
+  assert_true(tol.as_built_rss_rms_mm >= tol.nominal_mean_rms_mm)
+
+  let mc = ge
+    .run_monte_carlo_tolerance(
+      @optics.ToleranceSpec::precision(),
+      trials=10,
+      seed=7UL,
+    )
+    .unwrap()
+  assert_eq(mc.trials, 10)
+  assert_true(mc.mean_rms_mm > 0.0 && mc.mean_rms_mm.is_finite())
+}
+
+///|
+test "ToleranceSpec and OptimizationConfig reject invalid negative, NaN, and out-of-range parameters" {
+  let doub = @optics.load_benchmark("fraunhofer_doublet").unwrap()
+  let nan = 0.0 / 0.0
+  let bad_tol_neg : @optics.ToleranceSpec = {
+    ..@optics.ToleranceSpec::precision(),
+    radius_pct: -0.1,
+  }
+  let bad_tol_huge : @optics.ToleranceSpec = {
+    ..@optics.ToleranceSpec::precision(),
+    radius_pct: 60.0,
+  }
+  let bad_tol_nan : @optics.ToleranceSpec = {
+    ..@optics.ToleranceSpec::precision(),
+    thickness_mm: nan,
+  }
+  assert_true(bd_is_err(doub.run_tolerance_analysis(bad_tol_neg)))
+  assert_true(bd_is_err(doub.run_tolerance_analysis(bad_tol_huge)))
+  assert_true(bd_is_err(doub.run_tolerance_analysis(bad_tol_nan)))
+  assert_true(
+    bd_is_err(
+      doub.run_monte_carlo_tolerance(
+        @optics.ToleranceSpec::precision(),
+        spec_limit_rms_mm=-1.0,
+      ),
+    ),
+  )
+
+  let bad_opt_iter : @optics.OptimizationConfig = {
+    ..@optics.OptimizationConfig::default([@optics.Curvature(1)]),
+    max_iterations: 0,
+  }
+  let bad_opt_nan : @optics.OptimizationConfig = {
+    ..@optics.OptimizationConfig::default(
+      [@optics.Curvature(1)],
+      target_efl_mm=nan,
+    ),
+  }
+  assert_true(bd_is_err(doub.optimize_dls(bad_opt_iter)))
+  assert_true(bd_is_err(doub.optimize_dls(bad_opt_nan)))
+}
+
+///|
+test "HTML and plain-text reports include full 15-term Noll Zernike table, Encircled Energy, and Fresnel transmission" {
+  let cooke = @optics.load_benchmark("cooke_triplet").unwrap()
+  let html = @optics.render_report_html(cooke).unwrap()
+  assert_true(html.contains("15-Term Noll Zernike Decomposition"))
+  assert_true(html.contains("Primary Spherical"))
+  assert_true(html.contains("Oblique Quadrafoil"))
+  assert_true(html.contains("Marechal Strehl"))
+  assert_true(html.contains("QR Fit Residual RMS"))
+
+  let rpt = cooke.format_report_text(spot_rings=3, mtf_fft_size=32).unwrap()
+  assert_true(rpt.contains("Zernike Z1..Z5"))
+  assert_true(rpt.contains("Zernike Z6..Z10"))
+  assert_true(rpt.contains("Zernike Z11..Z15"))
+  assert_true(rpt.contains("Encircled Energy (EE50/80/90)"))
+  assert_true(rpt.contains("On-Axis Fresnel Transmission"))
+  assert_true(rpt.contains("3-Layer BBAR="))
+}
+
+///|
+test "tilted and decentered lens field curvature computes exact finite sagittal and tangential shifts" {
+  let base = @optics.load_benchmark("fraunhofer_doublet").unwrap()
+  let surfs = base.surfaces.copy()
+  surfs[1] = { ..surfs[1], decenter_x: 0.15, tilt_y_deg: 0.25, }
+  let tilted : @optics.LensSystem = { ..base, surfaces: surfs, }
+  let fc = tilted.compute_field_curves(field_steps=4).unwrap()
+  assert_eq(fc.samples.length(), 5)
+  for s in fc.samples {
+    assert_true(s.valid)
+    assert_true(s.tangential_shift_mm.is_finite())
+    assert_true(s.sagittal_shift_mm.is_finite())
+  }
+}

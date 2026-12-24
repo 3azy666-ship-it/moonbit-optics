@@ -331,8 +331,9 @@ pub fn format_prescription_report_text(
   )
 
   // 5. Wavefront & Diffraction MTF
+  let zc = wf.zernike
   sb.write_string(
-    "5. ON-AXIS WAVEFRONT (NOLL ZERNIKE) & 2D FFT DIFFRACTION MTF\n",
+    "5. ON-AXIS WAVEFRONT (15-TERM NOLL ZERNIKE) & 2D FFT DIFFRACTION MTF\n",
   )
   sb.write_string(
     "--------------------------------------------------------------------------------\n",
@@ -344,18 +345,50 @@ pub fn format_prescription_report_text(
     fmt_fixed(wf.opd_rms_waves, 4) +
     " waves (Strehl = " +
     fmt_fixed(wf.strehl_exact, 4) +
+    ", Marechal = " +
+    fmt_fixed(wf.strehl_marechal, 4) +
     ")\n",
   )
   sb.write_string(
-    "  Key Zernikes (waves)         : Z4=" +
-    fmt_fixed(wf.zernike.z4_defocus, 4) +
-    ", Z7=" +
-    fmt_fixed(wf.zernike.z7_coma_y, 4) +
-    ", Z8=" +
-    fmt_fixed(wf.zernike.z8_coma_x, 4) +
-    ", Z11=" +
-    fmt_fixed(wf.zernike.z11_spherical, 4) +
+    "  Zernike Z1..Z5 (waves)       : Z1=" +
+    fmt_fixed(zc.z1_piston, 4) +
+    ", Z2=" +
+    fmt_fixed(zc.z2_tilt_x, 4) +
+    ", Z3=" +
+    fmt_fixed(zc.z3_tilt_y, 4) +
+    ", Z4=" +
+    fmt_fixed(zc.z4_defocus, 4) +
+    ", Z5=" +
+    fmt_fixed(zc.z5_astig_oblique, 4) +
     "\n",
+  )
+  sb.write_string(
+    "  Zernike Z6..Z10 (waves)      : Z6=" +
+    fmt_fixed(zc.z6_astig_vertical, 4) +
+    ", Z7=" +
+    fmt_fixed(zc.z7_coma_y, 4) +
+    ", Z8=" +
+    fmt_fixed(zc.z8_coma_x, 4) +
+    ", Z9=" +
+    fmt_fixed(zc.z9_trefoil_y, 4) +
+    ", Z10=" +
+    fmt_fixed(zc.z10_trefoil_x, 4) +
+    "\n",
+  )
+  sb.write_string(
+    "  Zernike Z11..Z15 (waves)     : Z11=" +
+    fmt_fixed(zc.z11_spherical, 4) +
+    ", Z12=" +
+    fmt_fixed(zc.z12_sec_astig_v, 4) +
+    ", Z13=" +
+    fmt_fixed(zc.z13_sec_astig_o, 4) +
+    ", Z14=" +
+    fmt_fixed(zc.z14_quadrafoil_x, 4) +
+    ", Z15=" +
+    fmt_fixed(zc.z15_quadrafoil_y, 4) +
+    " (fit RMS=" +
+    fmt_fixed(zc.fit_residual_rms_waves, 5) +
+    ")\n",
   )
   sb.write_string(
     "  Incoherent Cutoff Frequency  : " +
@@ -374,8 +407,48 @@ pub fn format_prescription_report_text(
     fmt_fixed(mtf.mtf_at_50_lpmm_t, 4) +
     " / " +
     fmt_fixed(mtf.mtf_at_50_lpmm_s, 4) +
-    "\n\n",
+    "\n",
   )
+  match sys.compute_encircled_energy(0, fft_size=mtf.fft_size) {
+    Ok(ee) =>
+      sb.write_string(
+        "  Encircled Energy (EE50/80/90): " +
+        fmt_fixed(ee.ee50_radius_um, 2) +
+        " / " +
+        fmt_fixed(ee.ee80_radius_um, 2) +
+        " / " +
+        fmt_fixed(ee.ee90_radius_um, 2) +
+        " um (Airy=" +
+        fmt_fixed(ee.airy_radius_um, 2) +
+        " um)\n",
+      )
+    Err(_) => ()
+  }
+  match sys.trace_ray(0, 0.0, 0.0) {
+    Ok(chief) => {
+      let lam_p = sys.primary_wavelength_um()
+      let t_unc = sys.compute_ray_transmission(chief, coating=Uncoated).total_transmittance
+      let t_mgf2 = sys.compute_ray_transmission(
+          chief,
+          coating=SingleLayerMgF2(lam_p),
+        ).total_transmittance
+      let t_bbar = sys.compute_ray_transmission(
+          chief,
+          coating=CoatingModel::broadband_ar_3layer(lam_p),
+        ).total_transmittance
+      sb.write_string(
+        "  On-Axis Fresnel Transmission : Uncoated=" +
+        fmt_fixed(t_unc * 100.0, 2) +
+        "% | MgF2=" +
+        fmt_fixed(t_mgf2 * 100.0, 2) +
+        "% | 3-Layer BBAR=" +
+        fmt_fixed(t_bbar * 100.0, 2) +
+        "%\n",
+      )
+    }
+    Err(_) => ()
+  }
+  sb.write_char('\n')
 
   // 6. Independent Physical Conservation Audit Certificate
   sb.write_string("6. INDEPENDENT PHYSICAL CONSERVATION AUDIT CERTIFICATE\n")

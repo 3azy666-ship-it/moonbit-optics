@@ -1,11 +1,12 @@
 ///|
-/// Return the Zemax `.zmx` prescription text for one of the 6 built-in optical benchmarks:
+/// Return the Zemax `.zmx` prescription text for one of the 7 built-in optical benchmarks:
 /// - `fraunhofer_doublet`: 100mm f/5 Fraunhofer Achromatic Doublet (N-BK7 + N-F2)
 /// - `cooke_triplet`: 50mm f/4 Cooke Triplet (N-SK16 / N-F2 / N-SK16, 20 deg half-field)
 /// - `double_gauss`: 50mm f/2 6-element Double Gauss (N-LAK9 / N-F2 / N-SF5, 14 deg half-field)
 /// - `ritchey_chretien`: 1000mm f/8 Ritchey-Chretien hyperbolic 2-mirror telescope (S1=0, S2=0)
 /// - `aspheric_singlet`: 25mm f/2 Fused Silica Even-Asphere laser collimator (Strehl > 0.999)
 /// - `aberrated_doublet`: Poorly-bent 100mm f/4 starting doublet for DLS optimization demos
+/// - `finite_relay`: Symmetrical 1:1 finite-conjugate achromatic relay (m=-1.0, S2=S5=CT=0)
 pub fn benchmark_zmx(name : String) -> Result[String, OpticsError] {
   match name {
     "fraunhofer_doublet" => {

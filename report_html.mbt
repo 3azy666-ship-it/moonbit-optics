@@ -313,6 +313,83 @@ pub fn render_report_html(
   sb.write_string(fmt_fixed(snap.seidel.sum_ct, 5))
   sb.write_string("</td></tr></tbody></table></div>\n")
 
+  // 15-Term Noll Zernike Wavefront Decomposition Table
+  let wf = snap.wavefront_on_axis
+  let zc = wf.zernike
+  sb.write_string(
+    "<div class=\"card\"><h2>On-Axis Wavefront &amp; 15-Term Noll Zernike Decomposition</h2>\n",
+  )
+  sb.write_string("<p style=\"font-size:13px;color:#475569\">OPD P-V: <b>")
+  sb.write_string(fmt_fixed(wf.opd_pv_waves, 4))
+  sb.write_string(" waves</b> | OPD RMS: <b>")
+  sb.write_string(fmt_fixed(wf.opd_rms_waves, 4))
+  sb.write_string(" waves</b> | Exact Strehl: <b>")
+  sb.write_string(fmt_fixed(wf.strehl_exact, 4))
+  sb.write_string("</b> | Marechal Strehl: <b>")
+  sb.write_string(fmt_fixed(wf.strehl_marechal, 4))
+  sb.write_string("</b> | QR Fit Residual RMS: <b>")
+  sb.write_string(fmt_fixed(zc.fit_residual_rms_waves, 5))
+  sb.write_string(" waves</b></p>\n")
+  sb.write_string(
+    "<table><thead><tr><th>Noll</th><th class=\"txt\">Aberration Term</th><th>Coeff (waves)</th><th>Noll</th><th class=\"txt\">Aberration Term</th><th>Coeff (waves)</th></tr></thead><tbody>\n",
+  )
+  let z_pairs : Array[(String, String, Double, String, String, Double)] = [
+    ("Z1", "Piston", zc.z1_piston, "Z9", "Vertical Trefoil", zc.z9_trefoil_y),
+    ("Z2", "Tilt X", zc.z2_tilt_x, "Z10", "Oblique Trefoil", zc.z10_trefoil_x),
+    ("Z3", "Tilt Y", zc.z3_tilt_y, "Z11", "Primary Spherical", zc.z11_spherical),
+    (
+      "Z4",
+      "Defocus",
+      zc.z4_defocus,
+      "Z12",
+      "Secondary Astigmatism V",
+      zc.z12_sec_astig_v,
+    ),
+    (
+      "Z5",
+      "Oblique Astigmatism",
+      zc.z5_astig_oblique,
+      "Z13",
+      "Secondary Astigmatism O",
+      zc.z13_sec_astig_o,
+    ),
+    (
+      "Z6",
+      "Vertical Astigmatism",
+      zc.z6_astig_vertical,
+      "Z14",
+      "Vertical Quadrafoil",
+      zc.z14_quadrafoil_x,
+    ),
+    (
+      "Z7",
+      "Vertical Coma",
+      zc.z7_coma_y,
+      "Z15",
+      "Oblique Quadrafoil",
+      zc.z15_quadrafoil_y,
+    ),
+  ]
+  for zp in z_pairs {
+    sb.write_string("<tr><td>")
+    sb.write_string(zp.0)
+    sb.write_string("</td><td class=\"txt\">")
+    sb.write_string(zp.1)
+    sb.write_string("</td><td>")
+    sb.write_string(fmt_fixed(zp.2, 5))
+    sb.write_string("</td><td>")
+    sb.write_string(zp.3)
+    sb.write_string("</td><td class=\"txt\">")
+    sb.write_string(zp.4)
+    sb.write_string("</td><td>")
+    sb.write_string(fmt_fixed(zp.5, 5))
+    sb.write_string("</td></tr>\n")
+  }
+  sb.write_string("<tr><td>Z8</td><td class=\"txt\">Horizontal Coma</td><td>")
+  sb.write_string(fmt_fixed(zc.z8_coma_x, 5))
+  sb.write_string("</td><td></td><td class=\"txt\"></td><td></td></tr>\n")
+  sb.write_string("</tbody></table></div>\n")
+
   // Conservation Audit Certificate Table
   sb.write_string(
     "<div class=\"card\"><h2>Independent Physical Conservation Audit Certificate</h2>\n<table><tbody>\n",
