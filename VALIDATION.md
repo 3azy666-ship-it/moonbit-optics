@@ -6,7 +6,7 @@ This document records the reproducible verification matrix, numerical accuracy e
 
 ## 1. Verified Toolchain & Environment
 
-- **MoonBit Compiler**: `moonc >= 1.0.0-rc1` (enforced by [`tools/check-moonc-version.py`](tools/check-moonc-version.py); verified locally on `moonc v1.0.0-rc1+3c0520448` / `moon 0.1.20261126` and in GitHub Actions `ubuntu-24.04` CI).
+- **MoonBit Compiler**: `moonc >= 1.0.0-rc1` (enforced by [`tools/check-moonc-version.py`](tools/check-moonc-version.py); verified both locally and in GitHub Actions `ubuntu-24.04` CI [Run #7 (`51780993783`)](https://github.com/3azy666-ship-it/moonbit-optics/actions/runs/51780993783) on **`moonc v1.0.0-rc3+59b6157b9 (2026-12-22)`** / `moon 0.1.20261218`).
 - **Compilation Backends**: JavaScript (`js`), WebAssembly GC (`wasm-gc`), and Native (`native`) — all checked, tested, and built with `--deny-warn` and zero warnings.
 - **Independent Offline Verification Oracle (CI & Local Dev Only — Never Linked or Bundled)**:
   - [`verification/verify_oracle.py`](verification/verify_oracle.py) (`Python 3` + `NumPy`, BSD-3-Clause): clean-room independent implementation of 3-term Sellmeier dispersion, unimodular reduced-coordinate ABCD paraxial solver, Welford Seidel + chromatic aberration sums, 3D skew conic/asphere ray tracing with stop aiming, complex ABCD `q`-parameter Gaussian laser beam propagation, and complex 2×2 Abeles multilayer dielectric thin-film transfer matrix.

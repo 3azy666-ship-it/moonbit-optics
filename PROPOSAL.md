@@ -12,7 +12,14 @@ MoonBit Optics 是面向**序列单构型球面/圆锥/偶次非球面光学系�
 
 - **方向**：基础科学计算库 / 光学仿真与光子学工具库 / CI 审计工具。
 - **通用性**：核心处方解析、Sellmeier 色散、ABCD/Seidel 求解、三维光线追迹与 DLS 优化内核不绑定特定镜头构型，可处理合规的序列（Sequential）单构型折射、反射、紫外/可见/红外及有限/无限共轭 `.zmx` 系统（仓库内置 Fraunhofer 双胶合、Cooke 三片镜、双高斯 6 片 f/2、Ritchey-Chrétien 望远镜、偶次非球面准直镜、1:1 对称有限共轭中继镜等 7 套公开基准，并覆盖 Thorlabs 商业导出、LWIR 锗热成像、MWIR 硅及 DUV 氟化钙镜头）。既可作为纯 MoonBit 外部依赖包嵌入 Wasm-GC/Native/JS 应用（含独立 `examples/public_consumer` 三后端验证），也可通过 `js/` 导出与 21 子命令 `tools/optics.cjs` Node CLI 接入自动化回归门禁。
-- **生态查重与差异说明（2026-12-25 实查）**：检索本地 `mooncakes.io` 全量索引（4,130 包）与 GitHub `language:MoonBit` 公开仓库，现有光学相关包聚焦于非线性光纤脉冲传输（`lcyllp/moonbit-nlse-ssfm`）或 1D 平面薄膜/波导传输矩阵（`zc222er/thinfilm_tmm`、`wyhjjkk/photonics`），未见同类面向真实 Zemax `.zmx` 处方的三维序列光线追迹、Seidel/Zernike/2D FFT MTF 像差分析与 DLS 镜头优化库；本项目内置的 Abeles 多层介质膜用于与 3D 镜头表面入射角耦合评估全系统透过率，与独立平面波导 TMM 定位互补。
+- **生态查重与相邻包对比（2026-12-28 实查）**：检索本地 `mooncakes.io` 全量索引（**4,936 包**）与 GitHub `language:MoonBit` 公开仓库，未见同类面向真实 Zemax `.zmx` 处方的三维序列光线追迹、Seidel/Zernike/2D FFT MTF 像差分析与 DLS 镜头优化库；与现有光学/影像相邻包的核心边界对比如下：
+
+| 相邻 Mooncakes 包 | 最新版本 | 核心定位 | 与 `3azy666-ship-it/optics` 的本质差异 |
+| :--- | :--- | :--- | :--- |
+| `lcyllp/moonbit-nlse-ssfm` | `0.1.0` | 非线性光纤脉冲传输（分步傅里叶 NLSE/SSFM） | 面向 1D 光纤导波非线性色散，不涉及 3D 成像镜头处方、光线追迹与像差优化 |
+| `zc222er/thinfilm_tmm` | `0.1.2` | 1D 平面薄膜传输矩阵（TMM）仿真 | 仅针对平面膜层反射/透射；本项目将 Abeles 2×2 多层膜耦合进 3D 镜头各表面真实入射角以评估整镜透过率与相对照度 |
+| `wyhjjkk/photonics` | `0.1.0` | 薄膜与波导传输矩阵法（TMM）库 | 聚焦集成光子波导/平面膜系，不提供 Zemax `.zmx` 解析、非球面追迹、Zernike/2D FFT MTF 或 DLS 镜头优化 |
+| `molang163/moondng` | `0.5.1` | 相机 DNG/RAW 图像解码与显影 | 属于后处理传感器图像解码（EXIF/Bayer），不进行光学系统物理建模与像差仿真 |
 
 ## 4. 预期使用场景
 
@@ -46,4 +53,4 @@ MoonBit Optics 是面向**序列单构型球面/圆锥/偶次非球面光学系�
 
 - **仓库链接**：https://github.com/3azy666-ship-it/moonbit-optics
 - **Mooncakes 包**：https://mooncakes.io/docs/3azy666-ship-it/optics （已实发 **`3azy666-ship-it/optics@0.3.1`**，支持 `moon add 3azy666-ship-it/optics@0.3.1`）
-- **提交记录**：`main` 分支具备清晰分阶段开发提交历史（24 个有效提交，无空提交或无意义拆分），内置完整 `.github/workflows/ci.yml`（20/20 全绿：编译器下限门禁、格式与 `.mbti` 接口快照检查、三后端 111 项测试、9 变异体打包与 `LICENSE` SHA-256 门禁、21 子命令 CLI 契约、独立外部公有包消费者、可执行示例、Python+NumPy 含 2D FFT MTF 独立对照与干净工作区断言）。
+- **提交记录与 CI 证据**：`main` 分支具备清晰分阶段开发提交历史（25 个有效提交，无空提交或无意义拆分），内置完整 `.github/workflows/ci.yml`，已在 `moonc v1.0.0-rc3+59b6157b9 (2026-12-22)` 下持续 20/20 全绿通过（最近全绿记录：[GitHub Actions Run #7 (`51780993783`)](https://github.com/3azy666-ship-it/moonbit-optics/actions/runs/51780993783)），覆盖编译器下限门禁、格式与 `.mbti` 接口快照检查、三后端 111 项测试、9 变异体打包与 `LICENSE` SHA-256 门禁、21 子命令 CLI 契约、独立外部公有包消费者、可执行示例、Python+NumPy 含 2D FFT MTF 独立对照与干净工作区断言。

@@ -2,7 +2,8 @@
 
 **Pure MoonBit sequential 3D optical ray-tracing, Seidel aberration, Noll Zernike wavefront, 2D FFT diffraction MTF, Abeles multilayer coating, Gaussian laser beam, Damped Least Squares lens optimization, and manufacturing tolerance engine with independent physical conservation certificates.**
 
-- **Toolchain**: `moonc >= 1.0.0-rc1` (enforced by [`tools/check-moonc-version.py`](tools/check-moonc-version.py); verified on `moonc v1.0.0-rc1+3c0520448` / `moon 0.1.20261126`)
+- **Toolchain**: `moonc >= 1.0.0-rc1` (enforced by [`tools/check-moonc-version.py`](tools/check-moonc-version.py); verified locally & in GitHub Actions CI on **`moonc v1.0.0-rc3+59b6157b9 (2026-12-22)`** / `moon 0.1.20261218`, green CI [Run #7 (`51780993783`)](https://github.com/3azy666-ship-it/moonbit-optics/actions/runs/51780993783))
+- **Distribution**: Published live on [mooncakes.io (`3azy666-ship-it/optics@0.3.1`)](https://mooncakes.io/docs/3azy666-ship-it/optics)
 - **Backends**: JavaScript (`js`), WebAssembly GC (`wasm-gc`), and Native (`native`) — zero C FFI, zero third-party runtime dependencies (`moonbitlang/core` only)
 - **Validation & Proof**: Full accuracy, multi-unit, performance, and package audit tables in [`VALIDATION.md`](VALIDATION.md); executable doc-tests in [`README.mbt.md`](README.mbt.md)
 - **License**: Verbatim OSI Apache-2.0 ([`LICENSE`](LICENSE)) · Provenance & clean-room attributions in [`NOTICE`](NOTICE) and [`SOURCES.md`](SOURCES.md)
@@ -36,7 +37,7 @@
 ## Installation & Quick Start
 
 ```bash
-moon add 3azy666-ship-it/optics
+moon add 3azy666-ship-it/optics@0.3.1
 ```
 
 Build and run all local verification gates from source:
