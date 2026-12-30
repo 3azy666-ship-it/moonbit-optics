@@ -11,7 +11,7 @@ MoonBit Optics 是面向**序列单构型球面/圆锥/偶次非球面光学系�
 ## 3. 项目方向与通用性说明
 
 - **方向**：基础科学计算库 / 光学仿真与光子学工具库 / CI 审计工具。
-- **通用性**：核心处方解析、Sellmeier 色散、ABCD/Seidel 求解、三维光线追迹与 DLS 优化内核不绑定特定镜头构型，可处理合规的序列（Sequential）单构型折射、反射、紫外/可见/红外及有限/无限共轭 `.zmx` 系统（仓库内置 Fraunhofer 双胶合、Cooke 三片镜、双高斯 6 片 f/2、Ritchey-Chrétien 望远镜、偶次非球面准直镜、1:1 对称有限共轭中继镜等 7 套公开基准，并覆盖 Thorlabs 商业导出、LWIR 锗热成像、MWIR 硅及 DUV 氟化钙镜头）。既可作为纯 MoonBit 外部依赖包嵌入 Wasm-GC/Native/JS 应用（含独立 `examples/public_consumer` 三后端验证），也可通过 `js/` 导出与 21 子命令 `tools/optics.cjs` Node CLI 接入自动化回归门禁。
+- **通用性**：核心处方解析、Sellmeier 色散、ABCD/Seidel 求解、三维光线追迹与 DLS 优化内核不绑定特定镜头构型，可处理合规的序列（Sequential）单构型折射、反射、紫外/可见/红外及有限/无限共轭 `.zmx` 系统（仓库内置 Fraunhofer 双胶合、Cooke 三片镜、双高斯 6 片 f/2、Ritchey-Chrétien 望远镜、偶次非球面准直镜、1:1 对称有限共轭中继镜等 7 套公开基准，并覆盖商业 OpticStudio 头部格式、LWIR 锗热成像、MWIR 硅及 DUV 氟化钙镜头）。既可作为纯 MoonBit 外部依赖包嵌入 Wasm-GC/Native/JS 应用（含独立 `examples/public_consumer` 三后端验证），也可通过 `js/` 导出与 21 子命令 `tools/optics.cjs` Node CLI 接入自动化回归门禁。
 - **生态查重与相邻包对比（2026-12-28 实查）**：检索本地 `mooncakes.io` 全量索引（**4,936 包**）与 GitHub `language:MoonBit` 公开仓库，未见同类面向真实 Zemax `.zmx` 处方的三维序列光线追迹、Seidel/Zernike/2D FFT MTF 像差分析与 DLS 镜头优化库；与现有光学/影像相邻包的核心边界对比如下：
 
 | 相邻 Mooncakes 包 | 最新版本 | 核心定位 | 与 `3azy666-ship-it/optics` 的本质差异 |
@@ -45,12 +45,12 @@ MoonBit Optics 是面向**序列单构型球面/圆锥/偶次非球面光学系�
 ## 7. 依赖与参考项目说明
 
 - **运行时依赖**：无第三方依赖（仅依赖标准库 `moonbitlang/core`）。
-- **规范与公开材料常数**：公开 Zemax `.zmx` 序列关键字格式；经典光学教材公式（Welford 1986、Kidger 2001、Smith 2008、Spencer & Murty 1962、Noll 1976、Goodman 2005、Abelès 1950、Kogelnik & Li 1966、Schroeder 2000）与 Schott AG / Malitson / Dodge / Tatian / Barnes-Piltch / Salzberg-Villa 公开材料 Sellmeier 常数，完整三级数据与公式溯源见仓库 `SOURCES.md` 与 `NOTICE`。
-- **外部离线对照工具（未链接、未拷贝、未随包分发）**：`Python 3 + NumPy`（`verification/verify_oracle.py`，`BSD-3-Clause`）。
-- **本项目许可证**：`Apache-2.0`（根目录 `LICENSE` 为 OSI 官方 `https://www.apache.org/licenses/LICENSE-2.0.txt` 逐字节原文，11,358 B LF，CI 持续校验 SHA-256 `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`；附 `NOTICE` 归属与数据来源说明）。
+- **规范、公开材料常数与逐文件分发溯源**：公开 Zemax `.zmx` 序列关键字格式；经典光学教材公式（Welford 1986、Kidger 2001、Smith 2008、Spencer & Murty 1962、Noll 1976、Goodman 2005、Abelès 1950、Kogelnik & Li 1966、Schroeder 2000）与 Schott AG / Malitson / Dodge / Tatian / Barnes-Piltch / Salzberg-Villa 公开材料物理测量常数（仅编码不可版权化的 Sellmeier 物理系数，零拷贝任何 `.AGF`/`.zmx` 厂商文件）；全部 7 套基准 `.zmx`（6 套原创合成 + 1 套基于经典教材公开几何尺寸的原创 `.zmx` 编码）的逐文件溯源表与商业商标非关联声明完整载于仓库 `SOURCES.md` 与 `NOTICE`。
+- **外部运行时与离线对照工具（未链接、未拷贝、未随包分发）**：`Node.js`（`MIT`，仅作为零 npm 依赖 CLI `tools/optics.cjs` 的外部运行时）、`Python 3`（PSF）+ `NumPy`（`BSD-3-Clause`，仅用于离线 `verification/verify_oracle.py`）。
+- **本项目许可证**：`Apache-2.0`（根目录 `LICENSE` 为 OSI 官方 `https://www.apache.org/licenses/LICENSE-2.0.txt` 逐字节原文，11,358 B LF，CI 持续校验 SHA-256 `cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30`；子模块 `examples/public_consumer/moon.mod` 同步显式声明 `Apache-2.0`；附完整 `NOTICE` 与 `SOURCES.md`）。
 
 ## 8. GitHub 仓库与提交记录
 
 - **仓库链接**：https://github.com/3azy666-ship-it/moonbit-optics
-- **Mooncakes 包**：https://mooncakes.io/docs/3azy666-ship-it/optics （已实发 **`3azy666-ship-it/optics@0.3.1`**，支持 `moon add 3azy666-ship-it/optics@0.3.1`）
-- **提交记录与 CI 证据**：`main` 分支具备清晰分阶段开发提交历史（25 个有效提交，无空提交或无意义拆分），内置完整 `.github/workflows/ci.yml`，已在 `moonc v1.0.0-rc3+59b6157b9 (2026-12-22)` 下持续 20/20 全绿通过（最近全绿记录：[GitHub Actions Run #7 (`51780993783`)](https://github.com/3azy666-ship-it/moonbit-optics/actions/runs/51780993783)），覆盖编译器下限门禁、格式与 `.mbti` 接口快照检查、三后端 111 项测试、9 变异体打包与 `LICENSE` SHA-256 门禁、21 子命令 CLI 契约、独立外部公有包消费者、可执行示例、Python+NumPy 含 2D FFT MTF 独立对照与干净工作区断言。
+- **Mooncakes 包**：https://mooncakes.io/docs/3azy666-ship-it/optics （已实发 **`3azy666-ship-it/optics@0.3.2`**，支持 `moon add 3azy666-ship-it/optics@0.3.2`）
+- **提交记录与 CI 证据**：`main` 分支具备清晰分阶段开发提交历史（26 个有效提交，无空提交或无意义拆分），内置完整 `.github/workflows/ci.yml`，已在 `moonc v1.0.0-rc3+59b6157b9 (2026-12-22)` 下持续 20/20 全绿通过（历史全绿记录如 [GitHub Actions Run #7 (`51780993783`)](https://github.com/3azy666-ship-it/moonbit-optics/actions/runs/51780993783)），覆盖编译器下限门禁、格式与 `.mbti` 接口快照检查、三后端 111 项测试、9 变异体打包与 `LICENSE` SHA-256 门禁、21 子命令 CLI 契约、独立外部公有包消费者、可执行示例、Python+NumPy 含 2D FFT MTF 独立对照与干净工作区断言。

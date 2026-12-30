@@ -3,7 +3,7 @@
 **Pure MoonBit sequential 3D optical ray-tracing, Seidel aberration, Noll Zernike wavefront, 2D FFT diffraction MTF, Abeles multilayer coating, Gaussian laser beam, Damped Least Squares lens optimization, and manufacturing tolerance engine with independent physical conservation certificates.**
 
 - **Toolchain**: `moonc >= 1.0.0-rc1` (enforced by [`tools/check-moonc-version.py`](tools/check-moonc-version.py); verified locally & in GitHub Actions CI on **`moonc v1.0.0-rc3+59b6157b9 (2026-12-22)`** / `moon 0.1.20261218`, green CI [Run #7 (`51780993783`)](https://github.com/3azy666-ship-it/moonbit-optics/actions/runs/51780993783))
-- **Distribution**: Published live on [mooncakes.io (`3azy666-ship-it/optics@0.3.1`)](https://mooncakes.io/docs/3azy666-ship-it/optics)
+- **Distribution**: Published live on [mooncakes.io (`3azy666-ship-it/optics@0.3.2`)](https://mooncakes.io/docs/3azy666-ship-it/optics)
 - **Backends**: JavaScript (`js`), WebAssembly GC (`wasm-gc`), and Native (`native`) — zero C FFI, zero third-party runtime dependencies (`moonbitlang/core` only)
 - **Validation & Proof**: Full accuracy, multi-unit, performance, and package audit tables in [`VALIDATION.md`](VALIDATION.md); executable doc-tests in [`README.mbt.md`](README.mbt.md)
 - **License**: Verbatim OSI Apache-2.0 ([`LICENSE`](LICENSE)) · Provenance & clean-room attributions in [`NOTICE`](NOTICE) and [`SOURCES.md`](SOURCES.md)
@@ -14,7 +14,7 @@
 
 1. **Real-World Zemax `.zmx` Prescription I/O & Physical Validation** (`zmx_parser.mbt`, `zmx_writer.mbt`, `validate.mbt`):
    - Parses real OpticStudio sequential prescriptions across **`UNIT MM | CM | IN | METER`** with exact order-independent dimensional scaling of curvatures (`1/s`), thicknesses/apertures/decenters/heights (`*s`), and even-asphere `A4..A10` (`scale^-(3,5,7,9)`) into canonical millimeters.
-   - Supports `ENPD`, `FNUM`/`WFNO`, `FLOA` (Float-by-Stop-Size), `OBNA`, `APTP 0..3`, zero-weight `WAVM` slot filtering + `FTYP` counts, `FTYP 0|1|2`, `DIAM 0` auto-aperture, order-independent `CLAP`/`FLAP` precedence, quoted `GLAS`, 6-digit MIL-G-174 glass codes (`517642`, `620364`), model glass & Ohara/Hoya `nd/vd` fallback, Fortran `D`-exponents, multi-line `NOTE`, Thorlabs/OpticStudio boilerplate (`GCRS`, `NSCD`, `COFN`, `MEMA`, `CHZN`, `SLAB`, etc.), and native UTF-8 / UTF-16 LE & BE BOM decoding both in pure MoonBit (`LensSystem::from_zmx_bytes`) and in the Node CLI.
+   - Supports `ENPD`, `FNUM`/`WFNO`, `FLOA` (Float-by-Stop-Size), `OBNA`, `APTP 0..3`, zero-weight `WAVM` slot filtering + `FTYP` counts, `FTYP 0|1|2`, `DIAM 0` auto-aperture, order-independent `CLAP`/`FLAP` precedence, quoted `GLAS`, 6-digit MIL-G-174 glass codes (`517642`, `620364`), model glass & Ohara/Hoya `nd/vd` fallback, Fortran `D`-exponents, multi-line `NOTE`, commercial OpticStudio boilerplate (`GCRS`, `NSCD`, `COFN`, `MEMA`, `CHZN`, `SLAB`, etc.), and native UTF-8 / UTF-16 LE & BE BOM decoding both in pure MoonBit (`LensSystem::from_zmx_bytes`) and in the Node CLI.
    - Explicitly rejects unsupported `UNIT`, `MODE NSC`, `AFOC 1`, `TELE 1`, `MNUM > 1`, `FTYP >= 3`, non-uniform `APOD`, annular/decentered `CLAP`/`FLAP`, `OBSC`, `SQAP`/`ELAP`/`SPID`, `APDX`/`APDY`, `GRIN`/`STAR`/`DIFF`/`HOLO`, unsupported `TYPE` (`COORDBRK`, etc.), interior `DISZ INFINITY`, out-of-range `PWAV`, negative solid-glass thickness, and opaque wavelengths outside catalog transmission bands with 1-based line/keyword diagnostics; lossless `to_zmx()` round-trip serialization.
 2. **25-Material Published Sellmeier Catalog (UV / Visible / IR)** (`glass.mbt`): Schott optical glasses (`N-BK7`, `N-K5`, `N-SK2`, `N-SK16`, `N-LAK9`, `N-LAF2`, `N-BAF10`, `N-BAK4`, `N-FK51A`, `N-F2`, `N-SF2`, `N-SF5`, `N-SF6`, `N-SF11`, `N-SF57`, `N-LASF9`) and UV/IR materials (`FUSED-SILICA`, `CAF2`, `SAPPHIRE`, `MGF2`, `ZNSE`, `GERMANIUM`, `SILICON`, `PMMA`, `WATER`), plus aliases, analytical `dn/dlambda`, group index, Abbe `Vd`, and partial dispersion `Pg,F`.
 3. **Paraxial ABCD, Seidel Aberrations, Gaussian Laser Beams & 3D Skew Ray Tracing** (`paraxial.mbt`, `gaussian.mbt`, `raytrace.mbt`):
@@ -37,7 +37,7 @@
 ## Installation & Quick Start
 
 ```bash
-moon add 3azy666-ship-it/optics@0.3.1
+moon add 3azy666-ship-it/optics@0.3.2
 ```
 
 Build and run all local verification gates from source:
@@ -129,7 +129,7 @@ python3 verification/verify_oracle.py # Independent Python+NumPy oracle & 3-back
 
 Summary of verified results (full tables in [`VALIDATION.md`](VALIDATION.md)):
 
-- **Test Suite**: **111/111** tests passed across JS, Wasm-GC, and Native (`--deny-warn`), including 16 white-box invariants, 29 real-world/adversarial boundary tests (Thorlabs-style ZMX, pure MoonBit `from_zmx_bytes` UTF-16 LE/BE, MIL 6-digit glass codes, LWIR Germanium + IR tolerancing, MWIR Silicon, DUV CaF2, Newtonian, opaque/negative-glass rejections), and 4 executable `README.mbt.md` doc-tests.
+- **Test Suite**: **111/111** tests passed across JS, Wasm-GC, and Native (`--deny-warn`), including 16 white-box invariants, 29 real-world/adversarial boundary tests (commercial-header OpticStudio ZMX, pure MoonBit `from_zmx_bytes` UTF-16 LE/BE, MIL 6-digit glass codes, LWIR Germanium + IR tolerancing, MWIR Silicon, DUV CaF2, Newtonian, opaque/negative-glass rejections), and 4 executable `README.mbt.md` doc-tests.
 - **3-Backend Cross-Parity (`js` vs `wasm-gc` vs `native`)**: max absolute difference `2.220e-16` (1 ULP).
 - **Independent Python + NumPy Oracle**: paraxial max err `3.411e-13 mm`, Seidel max err `6.245e-17 mm`, 3D ray max err `1.137e-13 mm`, complex ABCD Gaussian beam max err `7.706e-14 mm`, Abeles 2×2 BBAR max err `6.661e-16`, 2D FFT Diffraction MTF max err `3.583e-06`, `UNIT CM/IN/METER` + UTF-16LE/BE CLI EFL diff `0.000e+00 mm`.
 - **3-Backend Release Latency**: single-lens full analysis + 64×64 FFT MTF + 6-law audit in `15.9–74.3 ms` (Native), `45.0–58.8 ms` (Wasm-GC), `83.0–108.7 ms` (JS); all 7 benchmarks combined in `89.89 ms` (Wasm-GC).

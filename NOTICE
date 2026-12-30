@@ -8,7 +8,7 @@ authored for this project, with zero third-party runtime dependencies beyond
 the MoonBit standard library (moonbitlang/core).
 
 -------------------------------------------------------------------------------
-Optical Physics, Glass Catalog & Benchmark Provenance Notices
+Optical Physics, Glass Catalog, Benchmark Provenance & Trademark Notices
 -------------------------------------------------------------------------------
 
 1. Clean-Room Implementation & Public Optical Physics Equations
@@ -21,21 +21,42 @@ Optical Physics, Glass Catalog & Benchmark Provenance Notices
    No third-party optical engine source code (Zemax OpticStudio, CODE V,
    OSLO, RayOptics, Optiland, etc.) is copied, derived, or linked.
 
-2. Published Optical Material Sellmeier Constants
-   The 25 built-in optical material dispersion entries in glass.mbt contain
-   only uncopyrightable factual physical measurement constants from publicly
-   published SCHOTT optical glass datasheets and peer-reviewed optics
+2. Published Optical Material Sellmeier Constants (No Catalog Files Copied)
+   The 25 built-in optical material dispersion entries in glass.mbt encode
+   only uncopyrightable factual physical measurement constants (Sellmeier B/C
+   coefficients and nominal transmission bands; 17 U.S.C. s. 102(b)) from
+   publicly published SCHOTT optical glass datasheets and peer-reviewed optics
    literature (Malitson 1962/1963/1965, Dodge 1984, Tatian 1984, Barnes &
    Piltch 1979, Salzberg & Villa 1957, Daimon & Masumura 2007, Sultanova et
-   al. 2009). See SOURCES.md for complete citations.
+   al. 2009). No proprietary .AGF or vendor glass database files are copied
+   or redistributed. See SOURCES.md for per-material citations.
 
-3. Original Clean-Room Benchmark Prescriptions (Apache-2.0)
-   All .zmx prescriptions under examples/ and benchmarks.mbt were authored
-   specifically for moonbit-optics (Fraunhofer achromatic doublet, classic
-   public-domain Cooke triplet and Double Gauss architectures, closed-form
-   aplanatic Ritchey-Chretien telescope, Fused Silica even-asphere laser
-   collimator, aberrated starting doublet, and symmetrical 1:1 finite relay).
+3. Benchmark Prescriptions & Test Fixtures (Per-File Redistribution Basis)
+   All seven .zmx files under examples/ (and mirrored in benchmarks.mbt) plus
+   all unit/boundary test fixtures were authored cleanly in ASCII for
+   moonbit-optics under Apache-2.0 with zero copied third-party .zmx files:
+   - Six original synthetic / analytically derived / self-optimized designs
+     (fraunhofer_doublet.zmx, double_gauss.zmx, ritchey_chretien.zmx,
+     aspheric_singlet.zmx, aberrated_doublet.zmx, finite_relay.zmx).
+   - One clean-room .zmx encoding of uncopyrightable factual geometric lens
+     parameters (radii, thicknesses, glass types) of the widely published
+     50 mm f/4 SK16/F2/SK16 Cooke triplet textbook benchmark (cooke_triplet.zmx;
+     architecture from H. Dennis Taylor's expired 1893 patent).
+   See SOURCES.md for the complete per-file provenance table.
 
-4. Offline Verification Tooling (Not Bundled in Runtime)
-   verification/verify_oracle.py uses Python 3 (PSF License) and NumPy
-   (BSD-3-Clause) strictly as an independent offline numerical oracle.
+4. External Runtimes & Offline Verification Tooling (Not Bundled)
+   - tools/optics.cjs uses only Node.js built-in core modules (Node.js is an
+     external runtime under the MIT License; zero npm packages bundled).
+   - verification/verify_oracle.py uses Python 3 (PSF License) and NumPy
+     (BSD-3-Clause) strictly as an independent offline numerical oracle.
+   None of these external tools are linked or distributed in the MoonBit
+   library runtime.
+
+5. Trademark & Non-Affiliation Notice
+   Zemax and OpticStudio are registered trademarks of ANSYS, Inc. CODE V is a
+   registered trademark of Synopsys, Inc. SCHOTT is a registered trademark of
+   SCHOTT AG. OHARA and HOYA are trademarks of their respective owners. All
+   third-party product, format, and manufacturer names are used solely for
+   nominative format interoperability and identification of published physical
+   material constants. This project is an independent open-source work and is
+   not affiliated with, endorsed by, or sponsored by any trademark holder.

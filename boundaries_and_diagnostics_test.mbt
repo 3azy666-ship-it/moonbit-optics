@@ -40,13 +40,13 @@ fn bd_assert_near(
 }
 
 ///|
-test "real-world Thorlabs-style OpticStudio ZMX with GCRS, NSCD, COFN, quoted glass, CLAP-before-DIAM, and multi-line NOTE round-trips cleanly" {
-  let thorlabs_zmx =
+test "real-world commercial-header OpticStudio ZMX with GCRS, NSCD, COFN, quoted glass, CLAP-before-DIAM, and multi-line NOTE round-trips cleanly" {
+  let commercial_zmx =
     #|VERS 140915 117 31559
     #|MODE SEQ
-    #|NAME Thorlabs AC254-100-A Style Achromatic Doublet
+    #|NAME Synthetic Commercial-Header Cemented Achromatic Doublet
     #|PFIL 0 0 0
-    #|NOTE 0 Line 1: Commercial 25.4mm cemented achromat
+    #|NOTE 0 Line 1: Synthetic 25.4mm cemented achromat test fixture
     #|NOTE 0 Line 2: Verified with GCRS/NSCD/COFN OpticStudio headers
     #|UNIT MM X W X CM MR CPMM
     #|ENPD 20.0
@@ -109,7 +109,7 @@ test "real-world Thorlabs-style OpticStudio ZMX with GCRS, NSCD, COFN, quoted gl
     #|  CURV 0.0
     #|  DISZ 0.0
     #|  DIAM 8.0
-  let sys = @optics.LensSystem::from_zmx(thorlabs_zmx).unwrap()
+  let sys = @optics.LensSystem::from_zmx(commercial_zmx).unwrap()
   // CLAP 11.43 before DIAM 12.7 must NOT be overwritten by the larger DIAM!
   bd_assert_near(sys.surfaces[1].semi_diameter, 11.43, 1.0e-12)
   let focused = sys.solve_paraxial_focus().unwrap()
