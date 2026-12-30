@@ -281,53 +281,50 @@ pub fn LensSystem::run_tolerance_analysis(
       _ => true
     }
     if spec.index_delta > 0.0 && is_refractive_glass {
-      match
-        (
+      if (
           perturb_glass_index(s.glass, spec.index_delta, lam_p),
           perturb_glass_index(s.glass, -spec.index_delta, lam_p),
-        ) {
-        (Ok(gp), Ok(gm)) => {
-          let sys_p = with_surface_replaced(self, i, { ..s, glass: gp, })
-          let sys_m = with_surface_replaced(self, i, { ..s, glass: gm, })
-          let (rp, ep) = match
-            eval_tolerance_metric(sys_p, spec.use_back_focus_compensator) {
-            Ok(v) => v
-            Err(_) => (nom_rms + 1.0, nom_efl)
-          }
-          let (rm, em) = match
-            eval_tolerance_metric(sys_m, spec.use_back_focus_compensator) {
-            Ok(v) => v
-            Err(_) => (nom_rms + 1.0, nom_efl)
-          }
-          let dp = rp - nom_rms
-          let dm = rm - nom_rms
-          let deg = if dp > dm {
-            if dp > 0.0 {
-              dp
-            } else {
-              0.0
-            }
-          } else if dm > 0.0 {
-            dm
+        )
+        is (Ok(gp), Ok(gm)) {
+        let sys_p = with_surface_replaced(self, i, { ..s, glass: gp, })
+        let sys_m = with_surface_replaced(self, i, { ..s, glass: gm, })
+        let (rp, ep) = match
+          eval_tolerance_metric(sys_p, spec.use_back_focus_compensator) {
+          Ok(v) => v
+          Err(_) => (nom_rms + 1.0, nom_efl)
+        }
+        let (rm, em) = match
+          eval_tolerance_metric(sys_m, spec.use_back_focus_compensator) {
+          Ok(v) => v
+          Err(_) => (nom_rms + 1.0, nom_efl)
+        }
+        let dp = rp - nom_rms
+        let dm = rm - nom_rms
+        let deg = if dp > dm {
+          if dp > 0.0 {
+            dp
           } else {
             0.0
           }
-          let efl_d = if (ep - nom_efl).abs() > (em - nom_efl).abs() {
-            ep - nom_efl
-          } else {
-            em - nom_efl
-          }
-          sens.push({
-            surface_index: i,
-            parameter: "index_delta",
-            delta_value: spec.index_delta,
-            rms_change_plus_mm: dp,
-            rms_change_minus_mm: dm,
-            max_rms_degradation_mm: deg,
-            efl_change_mm: efl_d,
-          })
+        } else if dm > 0.0 {
+          dm
+        } else {
+          0.0
         }
-        _ => ()
+        let efl_d = if (ep - nom_efl).abs() > (em - nom_efl).abs() {
+          ep - nom_efl
+        } else {
+          em - nom_efl
+        }
+        sens.push({
+          surface_index: i,
+          parameter: "index_delta",
+          delta_value: spec.index_delta,
+          rms_change_plus_mm: dp,
+          rms_change_minus_mm: dm,
+          max_rms_degradation_mm: deg,
+          efl_change_mm: efl_d,
+        })
       }
     }
 
@@ -552,9 +549,8 @@ pub fn LensSystem::run_monte_carlo_tolerance(
       }
       if spec.index_delta > 0.0 && is_glass {
         let dn = spec.index_delta * rng.next_tol_factor()
-        match perturb_glass_index(s.glass, dn, lam_p) {
-          Ok(g2) => s = { ..s, glass: g2, }
-          Err(_) => ()
+        if perturb_glass_index(s.glass, dn, lam_p) is Ok(g2) {
+          s = { ..s, glass: g2, }
         }
       }
       if spec.decenter_mm > 0.0 && s.curvature.abs() > 1.0e-12 {

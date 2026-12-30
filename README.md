@@ -2,11 +2,25 @@
 
 **Pure MoonBit sequential 3D optical ray-tracing, Seidel aberration, Noll Zernike wavefront, 2D FFT diffraction MTF, Abeles multilayer coating, Gaussian laser beam, Damped Least Squares lens optimization, and manufacturing tolerance engine with independent physical conservation certificates.**
 
-- **Toolchain**: `moonc >= 1.0.0-rc1` (enforced by [`tools/check-moonc-version.py`](tools/check-moonc-version.py); verified locally & in GitHub Actions CI on **`moonc v1.0.0-rc3+59b6157b9 (2026-12-22)`** / `moon 0.1.20261218`, green CI [Run #7 (`51780993783`)](https://github.com/3azy666-ship-it/moonbit-optics/actions/runs/51780993783))
-- **Distribution**: Published live on [mooncakes.io (`3azy666-ship-it/optics@0.3.2`)](https://mooncakes.io/docs/3azy666-ship-it/optics)
-- **Backends**: JavaScript (`js`), WebAssembly GC (`wasm-gc`), and Native (`native`) — zero C FFI, zero third-party runtime dependencies (`moonbitlang/core` only)
+- **Toolchain**: **`moonc >= 1.0.0-rc3`** (enforced by [`tools/check-moonc-version.py`](tools/check-moonc-version.py); verified locally & in GitHub Actions CI on **`moonc v1.0.0-rc3+59b6157b9 (2026-12-22)`** / `moon 0.1.20261218`)
+- **Distribution**: Published live on [mooncakes.io (`3azy666-ship-it/optics@0.3.3`)](https://mooncakes.io/docs/3azy666-ship-it/optics) · Install: `moon add 3azy666-ship-it/optics@0.3.3`
+- **Backends**: JavaScript (`js`), WebAssembly GC (`wasm-gc`), and Native (`native`) — zero C FFI, zero third-party runtime dependencies (`moonbitlang/core` only), verified in both **debug** and **`--release`** modes
 - **Validation & Proof**: Full accuracy, multi-unit, performance, and package audit tables in [`VALIDATION.md`](VALIDATION.md); executable doc-tests in [`README.mbt.md`](README.mbt.md)
 - **License**: Verbatim OSI Apache-2.0 ([`LICENSE`](LICENSE)) · Provenance & clean-room attributions in [`NOTICE`](NOTICE) and [`SOURCES.md`](SOURCES.md)
+
+---
+
+## Feature Matrix
+
+| Subsystem | Key Public API / CLI | Verified Accuracy / Status |
+| :--- | :--- | :--- |
+| **Zemax `.zmx` I/O & Validation** | `LensSystem::from_zmx`, `from_zmx_bytes` (UTF-8 / UTF-16 LE & BE BOM), `to_zmx`, `validate` | `UNIT MM/CM/IN/METER` parity `0.000e+00 mm`; fail-closed diagnostics |
+| **25-Material Sellmeier Catalog** | `catalog_glasses`, `lookup_glass`, MIL 6-digit codes, UV/VIS/MWIR/LWIR | 16 SCHOTT + 9 UV/IR/polymer/water materials with `dn/dλ`, `Vd`, `Pg,F` |
+| **Paraxial ABCD & Gaussian Beam** | `paraxial_analysis`, `solve_paraxial_focus`, `propagate_gaussian_beam` | ABCD oracle err `3.411e-13 mm`; Gaussian `q` oracle err `7.706e-14 mm` |
+| **Seidel & 3D Skew Ray Tracing** | `compute_seidel`, `trace_ray`, `TraceContext` (conic + even asphere `A4..A10`, decenter/tilt) | Seidel oracle err `6.245e-17 mm`; 3D ray oracle err `1.137e-13 mm` |
+| **Wavefront, 2D FFT MTF & Coatings** | `compute_wavefront`, `compute_mtf`, `compute_polychromatic_mtf`, `compute_encircled_energy`, `CoatingModel::broadband_ar_3layer` | 2D FFT MTF oracle err `3.583e-06`; Abeles BBAR err `6.661e-16` |
+| **DLS Optimization & Tolerancing** | `optimize_dls` (`Curvature`/`Thickness`/`Conic`/`A4..A10`), `run_tolerance_analysis`, `run_monte_carlo_tolerance` | Doublet `112.0x` RMS drop; f/2 singlet → Strehl `0.99998`; deterministic SplitMix64 |
+| **Conservation Audit & Reports** | `audit_system` (6 laws), `compare_snapshots`, 5 SVG renderers, HTML dashboard, ASCII `.rpt`, 21-subcommand `tools/optics.cjs` | 3-backend drift `2.220e-16`; 111×3 debug + `--release` tests; 10-mutant package gate |
 
 ---
 
@@ -37,10 +51,10 @@
 ## Installation & Quick Start
 
 ```bash
-moon add 3azy666-ship-it/optics@0.3.2
+moon add 3azy666-ship-it/optics@0.3.3
 ```
 
-Build and run all local verification gates from source:
+Build and run all local verification gates from source (`moonc >= 1.0.0-rc3`):
 
 ```bash
 python3 tools/check-moonc-version.py
@@ -50,6 +64,9 @@ moon check --target all --deny-warn
 moon test --target js --deny-warn
 moon test --target wasm-gc --deny-warn
 moon test --target native --deny-warn
+moon test --target js --release --deny-warn
+moon test --target wasm-gc --release --deny-warn
+moon test --target native --release --deny-warn
 ```
 
 ### Runnable MoonBit Examples (`cmd/*`)
@@ -120,7 +137,7 @@ Run the complete local release verification pipeline (identical to [`.github/wor
 moon build --target js --release --deny-warn
 moon build --target wasm-gc --release --deny-warn
 moon build --target native --release --deny-warn
-python3 tools/ci-package.py           # Real Mooncakes ZIP + 9 adversarial mutant rejections
+python3 tools/ci-package.py           # Real Mooncakes ZIP + 10 adversarial mutant rejections (incl. offline verification/ exclusion)
 python3 tools/ci-consumers.py         # 14 CLI contract check groups (BOM/UTF-16/UNIT CM/--exclusive/CJK/CWD)
 python3 tools/ci-public-consumer.py   # Standalone external package consumer across JS, Wasm-GC & Native
 python3 tools/bench_perf.py           # 3-backend end-to-end release median timings

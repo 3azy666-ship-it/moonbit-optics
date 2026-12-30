@@ -134,30 +134,25 @@ pub fn solve_linear_system(
       max_res = ri.abs()
     }
   }
-  if max_res > 0.0 {
-    match lu_solve(res) {
-      Ok(dx) => {
-        let x_ref = Array::make(n, 0.0)
-        for i in 0..<n {
-          x_ref[i] = x[i] + dx[i]
-        }
-        let mut max_res_ref = 0.0
-        for i in 0..<n {
-          let mut ax = 0.0
-          let bi = i * n
-          for j in 0..<n {
-            ax += a[bi + j] * x_ref[j]
-          }
-          let ri = (b[i] - ax).abs()
-          if ri > max_res_ref {
-            max_res_ref = ri
-          }
-        }
-        if max_res_ref < max_res {
-          return Ok(x_ref)
-        }
+  if max_res > 0.0 && lu_solve(res) is Ok(dx) {
+    let x_ref = Array::make(n, 0.0)
+    for i in 0..<n {
+      x_ref[i] = x[i] + dx[i]
+    }
+    let mut max_res_ref = 0.0
+    for i in 0..<n {
+      let mut ax = 0.0
+      let bi = i * n
+      for j in 0..<n {
+        ax += a[bi + j] * x_ref[j]
       }
-      Err(_) => ()
+      let ri = (b[i] - ax).abs()
+      if ri > max_res_ref {
+        max_res_ref = ri
+      }
+    }
+    if max_res_ref < max_res {
+      return Ok(x_ref)
     }
   }
   Ok(x)

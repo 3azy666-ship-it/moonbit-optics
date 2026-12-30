@@ -126,17 +126,14 @@ pub fn render_layout_svg(
     if sd_i > y_max {
       y_max = sd_i
     }
-    match surface_sag(s, sd_i) {
-      Ok(sag) => {
-        let ze = z0 + sag
-        if ze < z_min {
-          z_min = ze
-        }
-        if ze > z_max {
-          z_max = ze
-        }
+    if surface_sag(s, sd_i) is Ok(sag) {
+      let ze = z0 + sag
+      if ze < z_min {
+        z_min = ze
       }
-      Err(_) => ()
+      if ze > z_max {
+        z_max = ze
+      }
     }
   }
   let z_span = if (z_max - z_min).abs() < 1.0 { 10.0 } else { z_max - z_min }
@@ -354,7 +351,7 @@ pub fn render_layout_svg(
               "\" stroke-width=\"1.2\" stroke-opacity=\"0.85\"/>\n",
             )
           }
-        Err(_) => ()
+        Err(_) => continue
       }
     }
   }

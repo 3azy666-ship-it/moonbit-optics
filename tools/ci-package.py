@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the real Mooncakes archive (`moon package --list`), verify it, and assert 9 adversarial mutant archives are rejected."""
+"""Build the real Mooncakes archive (`moon package --list`), verify it, and assert 10 adversarial mutant archives are rejected."""
 
 from __future__ import annotations
 
@@ -21,10 +21,11 @@ def find_moon() -> str:
     found = shutil.which("moon")
     if found:
         return found
-    sdk = ROOT.parent / ".moonbit-sdk-latest" / "bin" / ("moon.exe" if os.name == "nt" else "moon")
-    if sdk.exists():
-        return str(sdk)
-    raise RuntimeError("moon not found in PATH or ../.moonbit-sdk-latest/bin")
+    for sdk_name in (".moonbit-sdk-rc3", ".moonbit-sdk-latest"):
+        sdk = ROOT.parent / sdk_name / "bin" / ("moon.exe" if os.name == "nt" else "moon")
+        if sdk.exists():
+            return str(sdk)
+    raise RuntimeError("moon not found in PATH, ../.moonbit-sdk-rc3/bin, or ../.moonbit-sdk-latest/bin")
 
 
 def expected_archive() -> pathlib.Path:
@@ -56,10 +57,12 @@ def run_verify(path: pathlib.Path, expected_err: str | None = None) -> None:
 
 def main() -> int:
     env = os.environ.copy()
-    sdk_root = ROOT.parent / ".moonbit-sdk-latest"
-    if sdk_root.exists() and "MOON_HOME" not in env:
-        env["MOON_HOME"] = str(sdk_root)
-        env["PATH"] = str(sdk_root / "bin") + os.pathsep + env.get("PATH", "")
+    for sdk_name in (".moonbit-sdk-rc3", ".moonbit-sdk-latest"):
+        sdk_root = ROOT.parent / sdk_name
+        if sdk_root.exists() and "MOON_HOME" not in env:
+            env["MOON_HOME"] = str(sdk_root)
+            env["PATH"] = str(sdk_root / "bin") + os.pathsep + env.get("PATH", "")
+            break
 
     subprocess.run(
         [find_moon(), "package", "--list"],
@@ -88,6 +91,7 @@ def main() -> int:
         "missing-raytrace": ("missing required file raytrace.mbt", lambda n, d: None if n == "raytrace.mbt" else d, None),
         "stale-parser": ("stale or altered required file zmx_parser.mbt", lambda n, d: b"stale" if n == "zmx_parser.mbt" else d, None),
         "extra-source": ("unexpected MoonBit source legacy.mbt", lambda n, d: d, ("legacy.mbt", b"old")),
+        "leaked-verification": ("offline verification entry", lambda n, d: d, ("verification/verify_oracle.py", b"oracle")),
     }
 
     tmp = pathlib.Path(tempfile.mkdtemp(prefix="package-gate-", dir=BUILD))

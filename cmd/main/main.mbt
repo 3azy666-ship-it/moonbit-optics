@@ -1,9 +1,15 @@
 ///|
 /// Run all 7 classic optical benchmarks and emit audited engineering JSON summaries.
-fn main {
+fn run() -> Result[Unit, @optics.OpticsError] {
   for name in @optics.benchmark_names() {
-    let sys = @optics.load_benchmark(name).unwrap()
-    let snap = sys.analyze(spot_rings=4, mtf_fft_size=64).unwrap()
+    let sys = match @optics.load_benchmark(name) {
+      Ok(v) => v
+      Err(e) => return Err(e)
+    }
+    let snap = match sys.analyze(spot_rings=4, mtf_fft_size=64) {
+      Ok(v) => v
+      Err(e) => return Err(e)
+    }
     let summary : Json = {
       "benchmark": ToJson::to_json(name),
       "title": ToJson::to_json(snap.title),
@@ -19,5 +25,14 @@ fn main {
       "audit": ToJson::to_json(snap.audit),
     }
     println(summary.stringify())
+  }
+  Ok(())
+}
+
+///|
+fn main {
+  if run() is Err(e) {
+    let err_out : Json = { "error": ToJson::to_json(e) }
+    println(err_out.stringify())
   }
 }

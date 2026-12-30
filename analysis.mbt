@@ -480,7 +480,7 @@ pub fn LensSystem::compute_wavefront(
             ys.push(py)
             opds.push(opd)
           }
-        Err(_) => ()
+        Err(_) => continue
       }
     }
   }
@@ -704,7 +704,7 @@ pub fn LensSystem::compute_mtf(
             count_valid += 1
             sum_opd += opd
           }
-        Err(_) => ()
+        Err(_) => continue
       }
     }
   }
@@ -924,7 +924,7 @@ pub fn LensSystem::compute_polychromatic_mtf(
               count_valid += 1
               sum_opd += opd
             }
-          Err(_) => ()
+          Err(_) => continue
         }
       }
     }

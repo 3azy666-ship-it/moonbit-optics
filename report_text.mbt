@@ -422,7 +422,12 @@ pub fn format_prescription_report_text(
         fmt_fixed(ee.airy_radius_um, 2) +
         " um)\n",
       )
-    Err(_) => ()
+    Err(e) =>
+      sb.write_string(
+        "  Encircled Energy (EE50/80/90): N/A (" +
+        ToJson::to_json(e).stringify() +
+        ")\n",
+      )
   }
   match sys.trace_ray(0, 0.0, 0.0) {
     Ok(chief) => {
@@ -446,7 +451,12 @@ pub fn format_prescription_report_text(
         "%\n",
       )
     }
-    Err(_) => ()
+    Err(e) =>
+      sb.write_string(
+        "  On-Axis Fresnel Transmission : N/A (" +
+        ToJson::to_json(e).stringify() +
+        ")\n",
+      )
   }
   sb.write_char('\n')
 

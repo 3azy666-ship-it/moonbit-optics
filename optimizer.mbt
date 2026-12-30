@@ -224,9 +224,8 @@ fn eval_merit_residuals(
   let mut mirror_sign = 1.0
   for i in 1..<(n_surf - 1) {
     let s = sys.surfaces[i]
-    match s.glass {
-      Mirror => mirror_sign = -mirror_sign
-      _ => ()
+    if s.glass == Mirror {
+      mirror_sign = -mirror_sign
     }
     if mirror_sign > 0.0 {
       let is_glass = match s.glass {

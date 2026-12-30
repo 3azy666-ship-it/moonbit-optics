@@ -1,7 +1,7 @@
 ///|
 /// Emit comprehensive deterministic numerical audit JSON across all 7 benchmarks
 /// for cross-backend (JS / Wasm-GC / Native) parity and independent Python+NumPy oracle validation.
-fn main {
+fn run() -> Result[Unit, @optics.OpticsError] {
   let names : Array[String] = match @env.get_env_var("OPTICS_BENCHMARK") {
     Some(single) =>
       if single.is_empty() || single == "all" {
@@ -13,18 +13,36 @@ fn main {
   }
   let records : Array[Json] = []
   for name in names {
-    let sys = @optics.load_benchmark(name).unwrap()
-    let snap = sys.analyze(spot_rings=4, mtf_fft_size=64).unwrap()
+    let sys = match @optics.load_benchmark(name) {
+      Ok(v) => v
+      Err(e) => return Err(e)
+    }
+    let snap = match sys.analyze(spot_rings=4, mtf_fft_size=64) {
+      Ok(v) => v
+      Err(e) => return Err(e)
+    }
     // Deterministic probe rays (on-axis marginal, skew ray, off-axis chief & upper marginal)
-    let r_marg = sys.trace_ray(0, 0.0, 0.8).unwrap()
-    let r_skew = sys.trace_ray(0, 0.5, 0.5).unwrap()
+    let r_marg = match sys.trace_ray(0, 0.0, 0.8) {
+      Ok(v) => v
+      Err(e) => return Err(e)
+    }
+    let r_skew = match sys.trace_ray(0, 0.5, 0.5) {
+      Ok(v) => v
+      Err(e) => return Err(e)
+    }
     let off_f = if sys.fields.length() > 1 {
       sys.fields.length() - 1
     } else {
       0
     }
-    let r_chief_off = sys.trace_ray(off_f, 0.0, 0.0).unwrap()
-    let r_upper_off = sys.trace_ray(off_f, 0.0, 0.6).unwrap()
+    let r_chief_off = match sys.trace_ray(off_f, 0.0, 0.0) {
+      Ok(v) => v
+      Err(e) => return Err(e)
+    }
+    let r_upper_off = match sys.trace_ray(off_f, 0.0, 0.6) {
+      Ok(v) => v
+      Err(e) => return Err(e)
+    }
     let rec : Json = {
       "name": ToJson::to_json(name),
       "paraxial": ToJson::to_json(snap.paraxial),
@@ -58,4 +76,13 @@ fn main {
   }
   let out : Json = { "benchmarks": Json::array(records) }
   println(out.stringify())
+  Ok(())
+}
+
+///|
+fn main {
+  if run() is Err(e) {
+    let err_out : Json = { "error": ToJson::to_json(e) }
+    println(err_out.stringify())
+  }
 }

@@ -71,7 +71,7 @@ pub fn LensSystem::audit_system(
                 Err(_) => rev_failures += 1
               }
             }
-          Err(_) => ()
+          Err(_) => continue
         }
       }
     }

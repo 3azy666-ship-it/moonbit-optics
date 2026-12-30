@@ -59,7 +59,9 @@ FORBIDDEN_DIRECTORIES = {
     ".repos",
     "node_modules",
     "__pycache__",
+    "target",
 }
+FORBIDDEN_OFFLINE_DIRECTORIES = {"verification"}
 FORBIDDEN_FILES = {"credentials.json", ".env", "id_rsa", "id_ed25519"}
 EXCLUDED_CONSUMER_PREFIX = "examples/public_consumer/"
 
@@ -124,6 +126,8 @@ def verify(archive: pathlib.Path) -> int:
                     fail(f"unsafe entry name {name!r}")
                 if any(part.lower() in FORBIDDEN_DIRECTORIES for part in parts):
                     fail(f"build/cache entry {name!r}")
+                if any(part.lower() in FORBIDDEN_OFFLINE_DIRECTORIES for part in parts):
+                    fail(f"offline verification entry {name!r}")
                 if parts[-1].lower() in FORBIDDEN_FILES:
                     fail(f"credential entry {name!r}")
                 if stat.S_ISLNK(info.external_attr >> 16):

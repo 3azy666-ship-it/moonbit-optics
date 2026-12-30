@@ -656,7 +656,7 @@ pub fn LensSystem::compute_relative_illumination(
             let tx = self.compute_ray_transmission(tr, coating~)
             sum_t += tx.total_transmittance
           }
-        Err(_) => ()
+        Err(_) => continue
       }
     }
     let unvig_frac = unvig.to_double() / n_rays
@@ -760,7 +760,7 @@ pub fn LensSystem::compute_encircled_energy(
             count_valid += 1
             sum_opd += opd
           }
-        Err(_) => ()
+        Err(_) => continue
       }
     }
   }
@@ -968,7 +968,7 @@ pub fn LensSystem::compute_through_focus_mtf(
                 ray_opl.push(tr.total_opl)
               }
             }
-          Err(_) => ()
+          Err(_) => continue
         }
       }
     }

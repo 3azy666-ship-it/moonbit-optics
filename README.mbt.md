@@ -1,6 +1,7 @@
 # MoonBit Optics Executable Public API Guide (`README.mbt.md`)
 
-All code examples below are executable MoonBit documentation tests (`mbt check`) compiled and run automatically by `moon test` across JavaScript (`js`), WebAssembly GC (`wasm-gc`), and Native (`native`).
+- **Package**: [mooncakes.io/docs/3azy666-ship-it/optics](https://mooncakes.io/docs/3azy666-ship-it/optics) (`moon add 3azy666-ship-it/optics@0.3.3`, `moonc >= 1.0.0-rc3`)
+- All code examples below are executable MoonBit documentation tests (`mbt check`) compiled and run automatically by `moon test` (debug and `--release`) across JavaScript (`js`), WebAssembly GC (`wasm-gc`), and Native (`native`).
 
 ## 1. Zemax `.zmx` Import (with `UNIT CM` Equivalence), Conservation Audit & Round-Trip Diff
 

@@ -3,12 +3,24 @@
 /// Exercises Zemax .zmx parsing (including UNIT CM dimensional scaling), full optical analysis,
 /// physical conservation audit, polychromatic MTF, Abeles multilayer BBAR coating, Gaussian laser beam
 /// propagation, DLS lens optimization, precision tolerancing, lossless round-trip diff, and SVG/HTML/RPT export.
-fn main {
+fn run() -> Result[Unit, @optics.OpticsError] {
   // 1. Fraunhofer doublet analysis, conservation audit, lossless round-trip & snapshot diff
-  let doub = @optics.load_benchmark("fraunhofer_doublet").unwrap()
-  let snap_a = doub.analyze(spot_rings=4, mtf_fft_size=64).unwrap()
-  let rt = @optics.LensSystem::from_zmx(doub.to_zmx()).unwrap()
-  let snap_b = rt.analyze(spot_rings=4, mtf_fft_size=64).unwrap()
+  let doub = match @optics.load_benchmark("fraunhofer_doublet") {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let snap_a = match doub.analyze(spot_rings=4, mtf_fft_size=64) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let rt = match @optics.LensSystem::from_zmx(doub.to_zmx()) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let snap_b = match rt.analyze(spot_rings=4, mtf_fft_size=64) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
   let diff = @optics.compare_snapshots(snap_a, snap_b)
 
   // 2. Centimeter-unit Zemax prescription dimensional equivalence
@@ -44,25 +56,46 @@ fn main {
     #|SURF 4
     #|  DISZ 0.0
     #|  DIAM 0.8
-  let cm_sys = @optics.LensSystem::from_zmx(cm_zmx).unwrap()
-  let cm_p = cm_sys.paraxial_analysis().unwrap()
+  let cm_sys = match @optics.LensSystem::from_zmx(cm_zmx) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let cm_p = match cm_sys.paraxial_analysis() {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
   let cm_efl_err = (cm_p.efl - snap_a.paraxial.efl).abs()
 
   // 3. Cooke triplet polychromatic MTF, Abeles 3-layer BBAR coating, and Gaussian beam propagation
-  let cooke = @optics.load_benchmark("cooke_triplet").unwrap()
-  let pmtf = cooke.compute_polychromatic_mtf(0, fft_size=64).unwrap()
+  let cooke = match @optics.load_benchmark("cooke_triplet") {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let pmtf = match cooke.compute_polychromatic_mtf(0, fft_size=64) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
   let bbar = @optics.CoatingModel::broadband_ar_3layer(
     cooke.primary_wavelength_um(),
   )
-  let ri = cooke.compute_relative_illumination(coating=bbar).unwrap()
+  let ri = match cooke.compute_relative_illumination(coating=bbar) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
   let beam_in = @optics.GaussianBeamInput::new(
     1.5,
     cooke.primary_wavelength_um(),
   )
-  let gb = cooke.propagate_gaussian_beam(beam_in).unwrap()
+  let gb = match cooke.propagate_gaussian_beam(beam_in) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
 
   // 4. DLS optimization + precision tolerancing on aberrated doublet
-  let start = @optics.load_benchmark("aberrated_doublet").unwrap()
+  let start = match @optics.load_benchmark("aberrated_doublet") {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
   let cfg = @optics.OptimizationConfig::default(
     [
       @optics.Curvature(1),
@@ -72,22 +105,51 @@ fn main {
     ],
     target_efl_mm=100.0,
   )
-  let opt = start.optimize_dls(cfg).unwrap()
-  let tol = opt.optimized_system
-    .run_tolerance_analysis(@optics.ToleranceSpec::precision())
-    .unwrap()
+  let opt = match start.optimize_dls(cfg) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let opt_audit = match opt.optimized_system.audit_system() {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let tol = match
+    opt.optimized_system.run_tolerance_analysis(
+      @optics.ToleranceSpec::precision(),
+    ) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
 
   // 5. Offline SVG (layout/spot/MTF/aberration/ray-fan), HTML dashboard, and plain-text .rpt exporters
-  let rc = @optics.load_benchmark("ritchey_chretien").unwrap()
-  let rc_snap = rc.analyze(spot_rings=3, mtf_fft_size=32).unwrap()
-  let rc_lsa = rc.compute_lsa().unwrap()
-  let rc_fc = rc.compute_field_curves().unwrap()
-  let rc_fan = rc.compute_ray_fan(0).unwrap()
+  let rc = match @optics.load_benchmark("ritchey_chretien") {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let rc_snap = match rc.analyze(spot_rings=3, mtf_fft_size=32) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let rc_lsa = match rc.compute_lsa() {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let rc_fc = match rc.compute_field_curves() {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let rc_fan = match rc.compute_ray_fan(0) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
   let svg = @optics.render_layout_svg(rc)
   let mtf_svg = @optics.render_mtf_svg(rc, rc_snap.mtf_on_axis)
   let aber_svg = @optics.render_aberration_curves_svg(rc, rc_lsa, rc_fc)
   let fan_svg = @optics.render_ray_fan_svg(rc, rc_fan)
-  let html = @optics.render_report_html(rc).unwrap()
+  let html = match @optics.render_report_html(rc) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
   let rpt = @optics.format_prescription_report_text(rc, rc_snap)
 
   let ok = snap_a.audit.certified &&
@@ -97,7 +159,7 @@ fn main {
     ri.on_axis_transmittance > 0.97 &&
     gb.bpp_conservation_rel_err < 1.0e-12 &&
     opt.improvement_factor > 5.0 &&
-    opt.optimized_system.audit_system().unwrap().certified &&
+    opt_audit.certified &&
     tol.as_built_rss_rms_mm >= tol.nominal_mean_rms_mm &&
     rc_snap.audit.certified &&
     svg.has_prefix("<svg ") &&
@@ -124,4 +186,16 @@ fn main {
     "rpt_bytes": ToJson::to_json(rpt.length()),
   }
   println(payload.stringify())
+  Ok(())
+}
+
+///|
+fn main {
+  if run() is Err(e) {
+    let err_payload : Json = {
+      "ok": ToJson::to_json(false),
+      "error": ToJson::to_json(e),
+    }
+    println(err_payload.stringify())
+  }
 }

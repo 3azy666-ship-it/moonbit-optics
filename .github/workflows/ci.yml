@@ -26,12 +26,12 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Install MoonBit toolchain (>= 1.0.0-rc1)
+      - name: Install MoonBit toolchain (>= 1.0.0-rc3)
         run: |
           curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
 
-      - name: Enforce minimum compiler version (>= 1.0.0-rc1)
+      - name: Enforce minimum compiler version (>= 1.0.0-rc3)
         run: |
           moon version --all
           python3 tools/check-moonc-version.py
@@ -45,11 +45,17 @@ jobs:
       - name: Typecheck all targets with --deny-warn
         run: moon check --target all --deny-warn
 
-      - name: Run unit, white-box, boundary, and README.mbt.md doc-tests on JS, Wasm-GC, and Native
+      - name: Run unit, white-box, boundary, and README.mbt.md doc-tests (debug) on JS, Wasm-GC, and Native
         run: |
           moon test --target js --deny-warn
           moon test --target wasm-gc --deny-warn
           moon test --target native --deny-warn
+
+      - name: Run unit, white-box, boundary, and README.mbt.md doc-tests (--release) on JS, Wasm-GC, and Native
+        run: |
+          moon test --target js --release --deny-warn
+          moon test --target wasm-gc --release --deny-warn
+          moon test --target native --release --deny-warn
 
       - name: Build release targets (JS, Wasm-GC, Native)
         run: |
@@ -57,7 +63,7 @@ jobs:
           moon build --target wasm-gc --release --deny-warn
           moon build --target native --release --deny-warn
 
-      - name: Verify Mooncakes package archive & 9 adversarial package mutants
+      - name: Verify Mooncakes package archive & 10 adversarial package mutants
         run: python3 tools/ci-package.py
 
       - name: Verify hardened Node CLI consumer contract (encoding, UNIT CM, --exclusive, CJK/cross-CWD)

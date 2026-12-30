@@ -2,10 +2,16 @@
 /// Demonstrate Damped Least Squares (Levenberg-Marquardt) automatic optical optimization:
 /// 1. Driving an aberrated 100mm f/4 starting doublet into an achromatic doublet (>110x RMS reduction).
 /// 2. Driving an uncorrected f/2 Fused Silica spherical singlet into a diffraction-limited even-asphere (Strehl > 0.995).
-fn main {
+fn run() -> Result[Unit, @optics.OpticsError] {
   // Demo 1: Achromatic doublet curvature + back-focus DLS optimization
-  let start = @optics.load_benchmark("aberrated_doublet").unwrap()
-  let before = start.analyze(spot_rings=4, mtf_fft_size=64).unwrap()
+  let start = match @optics.load_benchmark("aberrated_doublet") {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let before = match start.analyze(spot_rings=4, mtf_fft_size=64) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
   let cfg = @optics.OptimizationConfig::default(
     [
       @optics.Curvature(1),
@@ -15,10 +21,15 @@ fn main {
     ],
     target_efl_mm=100.0,
   )
-  let opt = start.optimize_dls(cfg).unwrap()
-  let after = opt.optimized_system
-    .analyze(spot_rings=4, mtf_fft_size=64)
-    .unwrap()
+  let opt = match start.optimize_dls(cfg) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let after = match
+    opt.optimized_system.analyze(spot_rings=4, mtf_fft_size=64) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
 
   // Demo 2: f/2 Fused Silica spherical singlet -> Conic + A4/A6/A8/A10 even-asphere laser collimator
   let sphere_zmx =
@@ -47,8 +58,14 @@ fn main {
     #|SURF 3
     #|  DISZ 0.0
     #|  DIAM 2.0
-  let s_start = @optics.LensSystem::from_zmx(sphere_zmx).unwrap()
-  let s_before = s_start.analyze(spot_rings=4, mtf_fft_size=64).unwrap()
+  let s_start = match @optics.LensSystem::from_zmx(sphere_zmx) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let s_before = match s_start.analyze(spot_rings=4, mtf_fft_size=64) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
   let s_cfg = @optics.OptimizationConfig::default([
     @optics.Conic(1),
     @optics.AsphereA4(1),
@@ -56,10 +73,15 @@ fn main {
     @optics.AsphereA8(1),
     @optics.AsphereA10(1),
   ])
-  let s_opt = s_start.optimize_dls(s_cfg).unwrap()
-  let s_after = s_opt.optimized_system
-    .analyze(spot_rings=4, mtf_fft_size=64)
-    .unwrap()
+  let s_opt = match s_start.optimize_dls(s_cfg) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
+  let s_after = match
+    s_opt.optimized_system.analyze(spot_rings=4, mtf_fft_size=64) {
+    Ok(v) => v
+    Err(e) => return Err(e)
+  }
 
   let out : Json = {
     "demo": ToJson::to_json("dls_achromatic_doublet_and_asphere_optimization"),
@@ -94,4 +116,13 @@ fn main {
     },
   }
   println(out.stringify())
+  Ok(())
+}
+
+///|
+fn main {
+  if run() is Err(e) {
+    let err_out : Json = { "error": ToJson::to_json(e) }
+    println(err_out.stringify())
+  }
 }
